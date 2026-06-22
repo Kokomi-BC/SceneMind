@@ -46,7 +46,8 @@ if __name__ == "__main__":
         hostname = socket.gethostname()
         # 获取所有非回环 IPv4
         for info in socket.getaddrinfo(hostname, None, socket.AF_INET):
-            ip = info[4][0]
+            sockaddr = info[4]
+            ip: str = sockaddr[0]  # type: ignore[assignment]
             if not ip.startswith("127."):
                 print(f"║                                          ║")
                 print(f"║  局域网访问:                             ║")

@@ -43,11 +43,12 @@ os.environ.setdefault("REQUESTS_CA_BUNDLE", "")
 import urllib3
 urllib3.disable_warnings(urllib3.exceptions.InsecureRequestWarning)
 import requests as _requests
-_orig_send = _requests.adapters.HTTPAdapter.send
+from requests.adapters import HTTPAdapter as _HTTPAdapter
+_orig_send = _HTTPAdapter.send
 def _patched_send(self, request, **kwargs):
     kwargs.setdefault("verify", False)
     return _orig_send(self, request, **kwargs)
-_requests.adapters.HTTPAdapter.send = _patched_send
+_HTTPAdapter.send = _patched_send  # type: ignore[method-assign]
 
 logging.basicConfig(level=logging.INFO)
 logger = logging.getLogger("FaceTracker")
@@ -107,8 +108,8 @@ class FaceTracker:
 
         # ---- 简单跟踪器 ----
         self._next_track_id = 0
-        self._tracked: dict[int, TrackedFace] = {}
-        self._person_names: dict[int, str] = {}  # person_track_id → 最后匹配到的名字 (持久化)
+        self._tracked: dict[int, TrackedFace] = {}  # 所有框的 IoU 追踪
+        self._person_names: dict[int, str] = {}     # track_id → 本次运行时匹配到的名字
 
         logger.info("FaceTracker 初始化完成 ✓")
 
@@ -182,7 +183,7 @@ class FaceTracker:
         return self.reference_images.get(name)
 
     def rename_reference_face(self, old_name: str, new_name: str) -> bool:
-        """重命名参考人脸（同步缩略图、原图、持久化标签）"""
+        """重命名参考人脸（同步缩略图、原图、运行时标签）"""
         if old_name not in self.reference_faces:
             return False
         if new_name in self.reference_faces:
@@ -192,7 +193,6 @@ class FaceTracker:
             self.reference_thumbnails[new_name] = self.reference_thumbnails.pop(old_name)
         if old_name in self.reference_images:
             self.reference_images[new_name] = self.reference_images.pop(old_name)
-        # 同步持久化标签
         for tid in list(self._person_names.keys()):
             if self._person_names[tid] == old_name:
                 self._person_names[tid] = new_name
@@ -203,7 +203,6 @@ class FaceTracker:
         self.reference_faces.pop(name, None)
         self.reference_thumbnails.pop(name, None)
         self.reference_images.pop(name, None)
-        # 清理所有引用此名称的持久化人体框标签
         for tid in list(self._person_names.keys()):
             if self._person_names[tid] == name:
                 del self._person_names[tid]
@@ -243,19 +242,18 @@ class FaceTracker:
         # 2. InsightFace 检测 + 识别人脸
         ins_faces = self.face_app.get(frame_bgr)
 
-        # 3. 先输出所有 YOLO 人体框 (底层)，保留历史匹配名
+        # 3. 先输出所有 YOLO 人体框 (底层) — 运行时 IoU 追踪保持 ID 稳定
         person_track_ids = {}  # person_idx → track_id
         for idx, (px1, py1, px2, py2, pconf) in enumerate(person_boxes):
             track_id = self._assign_track((px1, py1, px2, py2), box_type="person")
             person_track_ids[idx] = track_id
 
-            # 优先使用持久化的匹配名（但需验证引用仍然存在）
+            # 本次运行时曾匹配过的名字（引用仍在才使用）
             persisted = self._person_names.get(track_id)
             if persisted and persisted in self.reference_faces:
                 label = persisted
                 matched = persisted
             else:
-                # 引用已删除，回退默认名
                 label = f"Person_{track_id}"
                 matched = None
                 if track_id in self._person_names:
@@ -270,7 +268,7 @@ class FaceTracker:
                 confidence=round(float(pconf), 3),
             ))
 
-        # 4. 再输出人脸框 (叠加层)，关联到对应的人体
+        # 4. 再输出人脸框 (叠加层)，在人身上的与人共用 ID
         for ins_face in ins_faces:
             ix1, iy1, ix2, iy2 = map(int, ins_face.bbox)
             embedding = getattr(ins_face, "embedding", None)
@@ -293,23 +291,29 @@ class FaceTracker:
             if embedding is not None and self.reference_faces:
                 matched_ref = self._match_reference(embedding)
 
-            # 人脸框标签：优先用匹配名，否则用 Face_ID
-            face_track_id = self._assign_track((ix1, iy1, ix2, iy2), box_type="face")
-            face_label = matched_ref if matched_ref else f"Face_{face_track_id}"
+            # 人脸框 ID：在人身上则与人共用，否则独立追踪
+            if parent_tid >= 0:
+                face_track_id = parent_tid  # 共用人体框 ID
+                # 同步到人体追踪表，让后续 IoU 匹配也认这个框
+                self._tracked[face_track_id] = TrackedFace(
+                    track_id=face_track_id, bbox=(ix1, iy1, ix2, iy2),
+                    label="", box_type="person",
+                )
+            else:
+                face_track_id = self._assign_track((ix1, iy1, ix2, iy2), box_type="face")
 
+            face_label = matched_ref if matched_ref else f"Face_{face_track_id}"
             face_conf = getattr(ins_face, "det_score", 0.9)
 
-            # 把匹配名同步到关联的人体框 + 持久化
+            # 把匹配名同步到关联的人体框 + 持久化（本次运行有效）
             if matched_ref and best_person_idx >= 0:
                 pid = person_track_ids.get(best_person_idx)
                 if pid is not None:
-                    # 更新当前帧的人体框
                     for r in results:
                         if r.track_id == pid and r.box_type == "person":
                             r.label = matched_ref
                             r.matched_ref = matched_ref
                             break
-                    # 持久化：即使后续丢脸也保留名字
                     self._person_names[pid] = matched_ref
 
             results.append(TrackedFace(
@@ -323,7 +327,7 @@ class FaceTracker:
                 confidence=round(float(face_conf), 3),
             ))
 
-        # 清理丢失 track + 清理已消失的人体持久名
+        # 清理丢失 track + 已消失的人体持久名
         current_ids = {t.track_id for t in results}
         self._tracked = {tid: t for tid, t in self._tracked.items() if tid in current_ids}
         self._person_names = {tid: name for tid, name in self._person_names.items() if tid in current_ids}
@@ -331,13 +335,11 @@ class FaceTracker:
         return results
 
     def draw_results(self, frame_bgr: np.ndarray, faces: list[TrackedFace]) -> np.ndarray:
-        """绘制追踪框：人体框+人脸框叠加，标签用 PIL 支持中文"""
+        """绘制追踪框：人体框+人脸框叠加。仅含中文时才用 PIL，纯 ASCII 走快速 OpenCV 路径"""
         img = frame_bgr.copy()
-        h, w = img.shape[:2]
 
-        # 先用 OpenCV 画框 (快速)
-        label_ops = []  # 收集标签绘制指令 [(x, y, text, color_bgr, font_size)]
-
+        # 先收集所有标签，判断是否有中文
+        label_ops = []  # [(x, y, text, color_bgr, font_size)]
         for face in faces:
             x1, y1, x2, y2 = face.bbox
             if face.box_type == "person":
@@ -352,41 +354,51 @@ class FaceTracker:
                 font_size = 14
 
             cv2.rectangle(img, (x1, y1), (x2, y2), color, thickness)
-
-            # 标签位置
             text = face.label
             if text:
                 label_ops.append((x1, y1, text, color, font_size))
 
-        # 用 PIL 画中文标签（异常时回退 OpenCV ASCII）
-        if label_ops:
-            try:
-                img_rgb = cv2.cvtColor(img, cv2.COLOR_BGR2RGB)
-                pil_img = Image.fromarray(img_rgb)
-                draw = ImageDraw.Draw(pil_img)
+        if not label_ops:
+            return img
 
-                for x, y, text, color_bgr, fsize in label_ops:
-                    font = _get_font(fsize)
-                    bbox = draw.textbbox((0, 0), text, font=font)
-                    tw, th = bbox[2] - bbox[0], bbox[3] - bbox[1]
+        # 快速路径：无中文直接用 OpenCV 画标签
+        has_cjk = any(_has_non_ascii(t) for _, _, t, _, _ in label_ops)
+        if not has_cjk:
+            for x, y, text, color_bgr, _ in label_ops:
+                (tw, th), _ = cv2.getTextSize(text, cv2.FONT_HERSHEY_SIMPLEX, 0.5, 2)
+                ly = y - th - 6
+                if ly < 4:
+                    ly = y + 4
+                cv2.rectangle(img, (x, ly), (x + tw + 6, ly + th + 4), color_bgr, -1)
+                cv2.putText(img, text, (x + 3, ly + th), cv2.FONT_HERSHEY_SIMPLEX, 0.5, (0, 0, 0), 2)
+            return img
 
-                    ly = y - th - 8
-                    if ly < 4:
-                        ly = y + 4
+        # 慢速路径：含中文时用 PIL
+        try:
+            img_rgb = cv2.cvtColor(img, cv2.COLOR_BGR2RGB)
+            pil_img = Image.fromarray(img_rgb)
+            draw = ImageDraw.Draw(pil_img)
 
-                    pad = 4
-                    pil_color = (color_bgr[2], color_bgr[1], color_bgr[0])
-                    draw.rectangle([x, ly, x + tw + pad * 2, ly + th + pad], fill=pil_color)
-                    draw.text((x + pad, ly), text, fill=(0, 0, 0), font=font)
+            for x, y, text, color_bgr, fsize in label_ops:
+                font = _get_font(fsize)
+                bbox = draw.textbbox((0, 0), text, font=font)
+                tw, th = bbox[2] - bbox[0], bbox[3] - bbox[1]
+                ly = y - th - 8
+                if ly < 4:
+                    ly = y + 4
+                pad = 4
+                pil_color = (color_bgr[2], color_bgr[1], color_bgr[0])
+                draw.rectangle([x, ly, x + tw + pad * 2, ly + th + pad], fill=pil_color)
+                draw.text((x + pad, ly), text, fill=(0, 0, 0), font=font)
 
-                img = cv2.cvtColor(np.array(pil_img), cv2.COLOR_RGB2BGR)
-            except Exception as pil_err:
-                logger.warning(f"PIL text render failed: {pil_err}, fallback OpenCV")
-                for x, y, text, color_bgr, _ in label_ops:
-                    safe = text.encode("ascii", errors="replace").decode("ascii")
-                    (tw, th), _ = cv2.getTextSize(safe, cv2.FONT_HERSHEY_SIMPLEX, 0.5, 2)
-                    cv2.rectangle(img, (x, y - th - 6), (x + tw + 6, y), color_bgr, -1)
-                    cv2.putText(img, safe, (x + 3, y - 3), cv2.FONT_HERSHEY_SIMPLEX, 0.5, (0, 0, 0), 2)
+            img = cv2.cvtColor(np.array(pil_img), cv2.COLOR_RGB2BGR)
+        except Exception as pil_err:
+            logger.warning(f"PIL text render failed: {pil_err}, fallback OpenCV")
+            for x, y, text, color_bgr, _ in label_ops:
+                safe = text.encode("ascii", errors="replace").decode("ascii")
+                (tw, th), _ = cv2.getTextSize(safe, cv2.FONT_HERSHEY_SIMPLEX, 0.5, 2)
+                cv2.rectangle(img, (x, y - th - 6), (x + tw + 6, y), color_bgr, -1)
+                cv2.putText(img, safe, (x + 3, y - 3), cv2.FONT_HERSHEY_SIMPLEX, 0.5, (0, 0, 0), 2)
 
         return img
 
