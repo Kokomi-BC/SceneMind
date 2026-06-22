@@ -1,0 +1,10 @@
+__pycache__/
+*.pyc
+*.pyo
+.env
+.venv/
+*.pt
+C:\Users\Kokomi\.insightface/
+download_models.py
+*.zip
+.vscode/

@@ -1,0 +1,17 @@
+name: scenemind
+channels:
+  - conda-forge
+  - defaults
+dependencies:
+  - python=3.10
+  - pip
+  - pip:
+    - fastapi==0.115.6
+    - uvicorn[standard]==0.34.0
+    - ultralytics==8.3.57
+    - insightface==0.7.3
+    - opencv-python-headless==4.10.0.84
+    - numpy==1.26.4
+    - python-multipart==0.0.18
+    - aiofiles==24.1.0
+    - onnxruntime==1.19.2

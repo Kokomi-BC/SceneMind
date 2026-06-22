@@ -1,0 +1,773 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>SceneMind - 人脸追踪</title>
+    <style>
+        :root {
+            --bg: #0f1117;
+            --panel-bg: #1a1d27;
+            --border: #2a2d3a;
+            --text: #e0e0e0;
+            --accent: #4fc3f7;
+            --accent2: #81c784;
+            --danger: #e57373;
+            --radius: 10px;
+        }
+
+        * { margin: 0; padding: 0; box-sizing: border-box; }
+
+        body {
+            font-family: 'Segoe UI', system-ui, -apple-system, sans-serif;
+            background: var(--bg);
+            color: var(--text);
+            height: 100vh;
+            display: flex;
+            flex-direction: column;
+            overflow: hidden;
+        }
+
+        /* Header */
+        header {
+            background: var(--panel-bg);
+            border-bottom: 1px solid var(--border);
+            padding: 10px 24px;
+            display: flex;
+            align-items: center;
+            justify-content: flex-end;
+            flex-shrink: 0;
+        }
+        .status-dot {
+            width: 10px; height: 10px;
+            border-radius: 50%;
+            background: #666;
+            display: inline-block;
+            margin-right: 6px;
+        }
+        .status-dot.online { background: #4caf50; box-shadow: 0 0 8px #4caf50; }
+        .status-dot.offline { background: #e57373; }
+        #status-text { font-size: 0.85rem; color: #999; }
+
+        /* Main layout */
+        main {
+            display: flex;
+            flex: 1;
+            overflow: hidden;
+        }
+
+        /* Video panel */
+        .video-panel {
+            flex: 1;
+            display: flex;
+            align-items: center;
+            justify-content: center;
+            padding: 0;
+            position: relative;
+            background: #000;
+            overflow: hidden;
+            min-width: 0;
+        }
+        .video-panel img {
+            width: 100%;
+            height: 100%;
+            object-fit: contain;
+            border-radius: 0;
+        }
+        .video-placeholder {
+            text-align: center;
+            color: #555;
+            padding: 16px;
+        }
+        .video-placeholder .icon {
+            font-size: 3rem;
+            margin-bottom: 12px;
+        }
+
+        /* Side panel */
+        .side-panel {
+            width: 360px;
+            max-width: 40vw;
+            background: var(--panel-bg);
+            border-left: 1px solid var(--border);
+            display: flex;
+            flex-direction: column;
+            flex-shrink: 0;
+        }
+        .section {
+            padding: 16px 20px;
+            border-bottom: 1px solid var(--border);
+        }
+        .section-title {
+            font-size: 0.85rem;
+            text-transform: uppercase;
+            letter-spacing: 1px;
+            color: #888;
+            margin-bottom: 12px;
+        }
+
+        /* Upload */
+        .upload-zone {
+            border: 2px dashed var(--border);
+            border-radius: var(--radius);
+            padding: 28px 16px;
+            text-align: center;
+            cursor: pointer;
+            transition: all 0.2s;
+            background: rgba(255,255,255,0.02);
+        }
+        .upload-zone:hover, .upload-zone.drag-over {
+            border-color: var(--accent);
+            background: rgba(79, 195, 247, 0.05);
+        }
+        .upload-zone input { display: none; }
+        .upload-zone .icon { margin-bottom: 8px; display: inline-block; }
+        .upload-zone .hint { font-size: 0.8rem; color: #666; margin-top: 4px; }
+
+        /* Reference list */
+        #ref-list {
+            list-style: none;
+            max-height: 200px;
+            overflow-y: auto;
+        }
+        #ref-list li {
+            display: flex;
+            align-items: center;
+            justify-content: space-between;
+            padding: 8px 10px;
+            margin-bottom: 4px;
+            border-radius: 6px;
+            background: rgba(255,255,255,0.03);
+            font-size: 0.9rem;
+        }
+        #ref-list li .name {
+            display: flex;
+            align-items: center;
+            gap: 8px;
+            cursor: pointer;
+            transition: opacity 0.15s;
+        }
+        #ref-list li .name:hover { opacity: 0.8; }
+        .ref-thumb {
+            width: 36px; height: 36px;
+            border-radius: 6px;
+            object-fit: cover;
+            border: 1px solid var(--border);
+            flex-shrink: 0;
+        }
+        #ref-list li .del-btn {
+            background: none;
+            border: none;
+            color: var(--danger);
+            cursor: pointer;
+            font-size: 1rem;
+            padding: 2px 6px;
+            border-radius: 4px;
+            transition: background 0.15s;
+        }
+        #ref-list li .del-btn:hover { background: rgba(229, 115, 115, 0.15); }
+        #ref-list li .rename-btn {
+            background: none;
+            border: none;
+            color: var(--accent);
+            cursor: pointer;
+            font-size: 0.85rem;
+            padding: 2px 6px;
+            border-radius: 4px;
+            transition: background 0.15s;
+        }
+        #ref-list li .rename-btn:hover { background: rgba(79, 195, 247, 0.15); }
+        #ref-list li .actions {
+            display: flex;
+            gap: 2px;
+        }
+        .rename-input {
+            background: rgba(255,255,255,0.06);
+            border: 1px solid var(--accent);
+            border-radius: 4px;
+            color: var(--text);
+            padding: 2px 8px;
+            font-size: 0.85rem;
+            width: 120px;
+            outline: none;
+        }
+        .empty-hint {
+            color: #555;
+            font-size: 0.85rem;
+            text-align: center;
+            padding: 16px 0;
+        }
+
+        /* Detected faces info */
+        #face-info {
+            font-size: 0.85rem;
+            max-height: 160px;
+            overflow-y: auto;
+        }
+        #face-info .face-entry {
+            display: flex;
+            align-items: center;
+            gap: 8px;
+            padding: 2px 0;
+            font-family: 'Cascadia Code', 'Fira Code', monospace;
+            font-size: 0.8rem;
+            flex-wrap: wrap;
+        }
+        .face-group {
+            border-left: 2px solid var(--border);
+            margin-left: 4px;
+            padding-left: 8px;
+            margin-bottom: 6px;
+        }
+        .badge {
+            display: inline-block;
+            padding: 1px 8px;
+            border-radius: 10px;
+            font-size: 0.7rem;
+            font-weight: 600;
+        }
+        .badge.match { background: rgba(129, 199, 132, 0.2); color: var(--accent2); }
+        .badge.unknown { background: rgba(79, 195, 247, 0.2); color: var(--accent); }
+
+        /* Controls */
+        .controls {
+            margin-top: auto;
+            padding: 16px 20px;
+            display: flex;
+            gap: 10px;
+        }
+        .btn {
+            flex: 1;
+            padding: 10px 16px;
+            border: none;
+            border-radius: 8px;
+            font-size: 0.9rem;
+            font-weight: 500;
+            cursor: pointer;
+            transition: all 0.2s;
+        }
+        .btn-start {
+            background: var(--accent);
+            color: #000;
+        }
+        .btn-start:hover { filter: brightness(1.1); }
+        .btn-stop {
+            background: rgba(229, 115, 115, 0.2);
+            color: var(--danger);
+            border: 1px solid rgba(229, 115, 115, 0.3);
+            display: none;  /* 初始隐藏 */
+        }
+        .btn-stop:hover { background: rgba(229, 115, 115, 0.3); }
+
+        /* Toast */
+        .toast {
+            position: fixed;
+            top: 20px;
+            right: 20px;
+            padding: 12px 20px;
+            border-radius: 8px;
+            font-size: 0.85rem;
+            z-index: 1000;
+            animation: slideIn 0.3s ease;
+            pointer-events: none;
+        }
+        .toast.success { background: rgba(129, 199, 132, 0.9); color: #000; }
+        .toast.error { background: rgba(229, 115, 115, 0.9); color: #fff; }
+        @keyframes slideIn {
+            from { transform: translateX(100px); opacity: 0; }
+            to { transform: translateX(0); opacity: 1; }
+        }
+
+        /* Lightbox 放大预览 */
+        .lightbox-overlay {
+            position: fixed;
+            inset: 0;
+            background: rgba(0, 0, 0, 0.85);
+            z-index: 2000;
+            display: flex;
+            align-items: center;
+            justify-content: center;
+            animation: fadeIn 0.2s ease;
+        }
+        .lightbox-overlay img {
+            max-width: 90vw;
+            max-height: 85vh;
+            border-radius: 12px;
+            box-shadow: 0 0 60px rgba(0,0,0,0.5);
+        }
+        .lightbox-close {
+            position: absolute;
+            top: 16px;
+            right: 24px;
+            font-size: 2rem;
+            color: #fff;
+            cursor: pointer;
+            opacity: 0.6;
+            transition: opacity 0.15s;
+            background: none;
+            border: none;
+            z-index: 2001;
+        }
+        .lightbox-close:hover { opacity: 1; }
+        .lightbox-label {
+            position: absolute;
+            bottom: 24px;
+            left: 50%;
+            transform: translateX(-50%);
+            color: #ccc;
+            font-size: 0.9rem;
+            background: rgba(0,0,0,0.5);
+            padding: 6px 16px;
+            border-radius: 20px;
+        }
+        @keyframes fadeIn {
+            from { opacity: 0; }
+            to { opacity: 1; }
+        }
+    </style>
+</head>
+<body>
+
+<header>
+    <div>
+        <span class="status-dot" id="status-dot"></span>
+        <span id="status-text">未连接</span>
+    </div>
+</header>
+
+<main>
+    <!-- 视频区域 -->
+    <div class="video-panel" id="video-panel">
+        <div class="video-placeholder" id="video-placeholder">
+            <div class="icon">📷</div>
+            <p>点击「开始追踪」启动摄像头</p>
+        </div>
+        <img id="video-feed" style="display:none" alt="Camera Feed">
+    </div>
+
+    <!-- 侧边栏 -->
+    <aside class="side-panel">
+        <!-- 上传区域 -->
+        <div class="section">
+            <div class="section-title">📥 导入参考人脸</div>
+            <div class="upload-zone" id="upload-zone">
+                <svg class="icon" width="28" height="28" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" style="color:#888">
+                    <circle cx="12" cy="12" r="10"/>
+                    <line x1="12" y1="8" x2="12" y2="16"/>
+                    <line x1="8" y1="12" x2="16" y2="12"/>
+                </svg>
+                <p>点击或拖拽上传人脸图片</p>
+                <p class="hint">支持 JPG / PNG</p>
+                <input type="file" id="file-input" accept="image/*" multiple>
+            </div>
+        </div>
+
+        <!-- 参考人脸列表 -->
+        <div class="section">
+            <div class="section-title">📋 参考人脸库 (<span id="ref-count">0</span>)</div>
+            <ul id="ref-list">
+                <li class="empty-hint">尚未导入任何参考人脸</li>
+            </ul>
+        </div>
+
+        <!-- 当前检测 -->
+        <div class="section">
+            <div class="section-title">🔍 当前检测</div>
+            <div id="face-info">
+                <span class="empty-hint">等待视频流…</span>
+            </div>
+        </div>
+
+        <!-- 控制按钮 -->
+        <div class="controls">
+            <button class="btn btn-start" id="btn-start" onclick="startTracking()">▶ 开始追踪</button>
+            <button class="btn btn-stop" id="btn-stop" onclick="stopTracking()">⏹ 停止</button>
+        </div>
+    </aside>
+</main>
+
+<div id="toast-container"></div>
+
+<script>
+// ======================== 全局状态 ========================
+let ws = null;
+let reconnectTimer = null;
+let reconnectAttempts = 0;
+const MAX_RECONNECT_ATTEMPTS = 10;
+const RECONNECT_BASE_DELAY = 1000;  // 1秒起步
+let intentionalStop = false;
+
+let videoImg = document.getElementById('video-feed');
+let placeholder = document.getElementById('video-placeholder');
+let statusDot = document.getElementById('status-dot');
+let statusText = document.getElementById('status-text');
+
+// ======================== WebSocket 视频流 ========================
+function startTracking() {
+    intentionalStop = false;
+    reconnectAttempts = 0;
+    if (ws && ws.readyState === WebSocket.OPEN) {
+        showToast('已经在追踪中', 'success');
+        return;
+    }
+    connectWebSocket();
+}
+
+function connectWebSocket() {
+    if (ws) {
+        try { ws.close(); } catch (e) {}
+        ws = null;
+    }
+
+    const protocol = location.protocol === 'https:' ? 'wss:' : 'ws:';
+    const wsUrl = `${protocol}//${location.host}/ws/video`;
+
+    ws = new WebSocket(wsUrl);
+
+    ws.onopen = () => {
+        reconnectAttempts = 0;
+        setStatus(true);
+        showToast('摄像头已连接', 'success');
+    };
+
+    ws.onmessage = (event) => {
+        const data = JSON.parse(event.data);
+
+        // 心跳包忽略
+        if (data.heartbeat) return;
+
+        if (data.error) {
+            showToast('错误: ' + data.error, 'error');
+            return;
+        }
+
+        // 更新视频帧
+        videoImg.src = data.image;
+        videoImg.style.display = 'block';
+        placeholder.style.display = 'none';
+
+        // 更新参考人脸数量
+        document.getElementById('ref-count').textContent = data.ref_count || 0;
+
+        // 更新当前检测信息
+        updateFaceInfo(data.faces || []);
+    };
+
+    ws.onerror = () => {
+        // onclose 会自动触发，这里不重复处理
+    };
+
+    ws.onclose = () => {
+        setStatus(false);
+        videoImg.style.display = 'none';
+        placeholder.style.display = '';
+        updateFaceInfo([]);
+
+        // 非主动停止时自动重连
+        if (!intentionalStop && reconnectAttempts < MAX_RECONNECT_ATTEMPTS) {
+            const delay = Math.min(RECONNECT_BASE_DELAY * Math.pow(2, reconnectAttempts), 30000);
+            reconnectAttempts++;
+            showToast(`连接断开，${(delay/1000).toFixed(0)}秒后重连 (${reconnectAttempts}/${MAX_RECONNECT_ATTEMPTS})`, 'error');
+            clearTimeout(reconnectTimer);
+            reconnectTimer = setTimeout(connectWebSocket, delay);
+        } else if (reconnectAttempts >= MAX_RECONNECT_ATTEMPTS) {
+            showToast('重连次数已达上限，请手动点击开始', 'error');
+        }
+    };
+}
+
+function stopTracking() {
+    intentionalStop = true;
+    clearTimeout(reconnectTimer);
+    reconnectAttempts = 0;
+    if (ws) {
+        try { ws.send('stop'); } catch (e) {}
+        ws.close();
+        ws = null;
+    }
+    setStatus(false);
+    videoImg.style.display = 'none';
+    placeholder.style.display = '';
+    updateFaceInfo([]);
+    showToast('已停止追踪');
+}
+
+function setStatus(online) {
+    const btnStart = document.getElementById('btn-start');
+    const btnStop = document.getElementById('btn-stop');
+    if (online) {
+        statusDot.className = 'status-dot online';
+        statusText.textContent = '追踪中';
+        btnStart.style.display = 'none';
+        btnStop.style.display = '';
+    } else {
+        statusDot.className = 'status-dot offline';
+        statusText.textContent = '未连接';
+        btnStart.style.display = '';
+        btnStop.style.display = 'none';
+    }
+}
+
+// ======================== 检测信息更新 (人框+脸框绑定分组) ========================
+function updateFaceInfo(faces) {
+    const container = document.getElementById('face-info');
+    if (!faces || faces.length === 0) {
+        container.innerHTML = '<span class="empty-hint">未检测到人脸</span>';
+        return;
+    }
+
+    // 分离 person 框和 face 框
+    const persons = faces.filter(f => f.box_type === 'person');
+    const faceList = faces.filter(f => f.box_type === 'face');
+
+    // 建立 person_id → {person, faces[]} 映射
+    const groups = {};
+    for (const p of persons) {
+        groups[p.track_id] = { person: p, faces: [] };
+    }
+
+    // 将 face 分配到对应的 person，无 person 的标注 orphan
+    const orphans = [];
+    for (const fc of faceList) {
+        const pid = fc.parent_track_id;
+        if (pid >= 0 && groups[pid]) {
+            groups[pid].faces.push(fc);
+        } else {
+            orphans.push(fc);
+        }
+    }
+
+    let html = '';
+
+    // 渲染分组
+    for (const [pid, group] of Object.entries(groups)) {
+        const p = group.person;
+        const pMatched = p.matched_ref ? 'match' : 'unknown';
+        const pName = p.matched_ref || `Person_${p.track_id}`;
+
+        let facesHtml = '';
+        if (group.faces.length > 0) {
+            facesHtml = group.faces.map(fc => {
+                const fcMatched = fc.matched_ref ? 'match' : 'unknown';
+                const fcName = fc.matched_ref || `Face_${fc.track_id}`;
+                return `<span class="badge ${fcMatched}" style="margin-left:4px">${fcName} (${fc.confidence})</span>`;
+            }).join('');
+        } else {
+            facesHtml = '<span class="badge unknown" style="margin-left:4px">未检测到脸</span>';
+        }
+
+        html += `
+            <div class="face-entry">
+                <span class="badge ${pMatched}">🧑 ${pName}</span>
+                <span style="color:#888;font-size:0.7rem">conf:${p.confidence}</span>
+            </div>
+            <div class="face-entry" style="padding-left:16px;font-size:0.75rem">
+                ${facesHtml}
+            </div>`;
+    }
+
+    // 孤儿人脸（无对应人体框）
+    if (orphans.length > 0) {
+        const oHtml = orphans.map(fc => {
+            const oMatched = fc.matched_ref ? 'match' : 'unknown';
+            const oName = fc.matched_ref || `Face_${fc.track_id}`;
+            return `<span class="badge ${oMatched}">👤 ${oName} (${fc.confidence})</span>`;
+        }).join('');
+        html += `<div class="face-entry" style="font-size:0.75rem">${oHtml}</div>`;
+    }
+
+    container.innerHTML = html;
+}
+
+// ======================== 上传参考人脸 ========================
+const uploadZone = document.getElementById('upload-zone');
+const fileInput = document.getElementById('file-input');
+
+uploadZone.addEventListener('click', () => fileInput.click());
+
+uploadZone.addEventListener('dragover', (e) => {
+    e.preventDefault();
+    uploadZone.classList.add('drag-over');
+});
+uploadZone.addEventListener('dragleave', () => {
+    uploadZone.classList.remove('drag-over');
+});
+uploadZone.addEventListener('drop', (e) => {
+    e.preventDefault();
+    uploadZone.classList.remove('drag-over');
+    handleFiles(e.dataTransfer.files);
+});
+
+fileInput.addEventListener('change', () => {
+    handleFiles(fileInput.files);
+    fileInput.value = '';
+});
+
+async function handleFiles(files) {
+    for (const file of files) {
+        if (!file.type.startsWith('image/')) continue;
+
+        const form = new FormData();
+        form.append('file', file);
+
+        try {
+            const resp = await fetch('/api/reference/upload', {
+                method: 'POST',
+                body: form,
+            });
+            const result = await resp.json();
+
+            if (result.success) {
+                const count = result.count || result.names?.length || 1;
+                const names = result.names?.join(', ') || result.name;
+                if (count > 1) {
+                    showToast(`检测到 ${count} 张人脸，已全部导入: ${names}`, 'success');
+                } else {
+                    showToast(`已导入: ${names}`, 'success');
+                }
+                refreshRefList();
+            } else {
+                showToast(`导入失败: ${result.error}`, 'error');
+            }
+        } catch (err) {
+            showToast(`上传出错: ${err.message}`, 'error');
+        }
+    }
+}
+
+// ======================== 参考人脸列表 ========================
+async function refreshRefList() {
+    try {
+        const resp = await fetch('/api/reference/list');
+        const data = await resp.json();
+        const list = document.getElementById('ref-list');
+        const countEl = document.getElementById('ref-count');
+        const refs = data.references || [];
+        countEl.textContent = refs.length;
+
+        if (refs.length === 0) {
+            list.innerHTML = '<li class="empty-hint">尚未导入任何参考人脸</li>';
+            return;
+        }
+
+        list.innerHTML = refs.map(ref => {
+            const name = typeof ref === 'string' ? ref : ref.name;
+            const thumb = (typeof ref === 'object' && ref.thumbnail) ? ref.thumbnail : '';
+            const thumbSrc = thumb ? `data:image/jpeg;base64,${thumb}` : '';
+            const escaped = name.replace(/'/g, "\\'");
+            return `
+            <li>
+                <span class="name" id="ref-name-${CSS.escape(name)}" onclick="showLightbox('${escaped}')" title="点击放大">
+                    ${thumbSrc ? `<img class="ref-thumb" src="${thumbSrc}" alt="${name}">` : ''}
+                    <span>${name}</span>
+                </span>
+                <span class="actions">
+                    <button class="rename-btn" onclick="startRename('${escaped}')" title="重命名">✎</button>
+                    <button class="del-btn" onclick="deleteRef('${escaped}')" title="删除">✕</button>
+                </span>
+            </li>`;}).join('');
+    } catch (err) {
+        console.error('刷新列表失败:', err);
+    }
+}
+
+async function deleteRef(name) {
+    try {
+        await fetch(`/api/reference/${encodeURIComponent(name)}`, { method: 'DELETE' });
+        showToast(`已删除: ${name}`, 'success');
+        refreshRefList();
+    } catch (err) {
+        showToast(`删除失败: ${err.message}`, 'error');
+    }
+}
+
+// ======================== 重命名 ========================
+function startRename(oldName) {
+    const nameSpan = document.getElementById('ref-name-' + CSS.escape(oldName));
+    if (!nameSpan) return;
+
+    const input = document.createElement('input');
+    input.type = 'text';
+    input.className = 'rename-input';
+    input.value = oldName;
+    input.maxLength = 30;
+
+    const finishRename = async () => {
+        const newName = input.value.trim();
+        if (!newName || newName === oldName) {
+            nameSpan.replaceWith(document.createTextNode(oldName));
+            refreshRefList();
+            return;
+        }
+        try {
+            const resp = await fetch(`/api/reference/${encodeURIComponent(oldName)}/rename`, {
+                method: 'PUT',
+                headers: { 'Content-Type': 'application/json' },
+                body: JSON.stringify({ new_name: newName }),
+            });
+            const result = await resp.json();
+            if (result.success) {
+                showToast(`已重命名: ${oldName} → ${newName}`, 'success');
+            } else {
+                showToast(`重命名失败: ${result.error}`, 'error');
+            }
+        } catch (err) {
+            showToast(`重命名出错: ${err.message}`, 'error');
+        }
+        refreshRefList();
+    };
+
+    input.addEventListener('blur', finishRename);
+    input.addEventListener('keydown', (e) => {
+        if (e.key === 'Enter') { e.preventDefault(); input.blur(); }
+        if (e.key === 'Escape') { input.value = oldName; input.blur(); }
+    });
+
+    nameSpan.replaceWith(input);
+    input.focus();
+    input.select();
+}
+
+// ======================== 缩略图放大预览 ========================
+async function showLightbox(name) {
+    try {
+        const resp = await fetch(`/api/reference/${encodeURIComponent(name)}/image`);
+        const data = await resp.json();
+        if (data.image) {
+            const overlay = document.createElement('div');
+            overlay.className = 'lightbox-overlay';
+            overlay.innerHTML = `
+                <button class="lightbox-close" onclick="this.parentElement.remove()">✕</button>
+                <img src="${data.image}" alt="${name}">
+                <span class="lightbox-label">${name}</span>
+            `;
+            overlay.addEventListener('click', (e) => {
+                if (e.target === overlay) overlay.remove();
+            });
+            document.body.appendChild(overlay);
+        }
+    } catch (err) {
+        showToast('加载大图失败', 'error');
+    }
+}
+
+// ======================== Toast ========================
+function showToast(msg, type = 'success') {
+    const container = document.getElementById('toast-container');
+    const toast = document.createElement('div');
+    toast.className = `toast ${type}`;
+    toast.textContent = msg;
+    container.appendChild(toast);
+    setTimeout(() => {
+        toast.style.opacity = '0';
+        toast.style.transition = 'opacity 0.3s';
+        setTimeout(() => toast.remove(), 300);
+    }, 2500);
+}
+
+// ======================== 初始化 ========================
+refreshRefList();
+</script>
+
+</body>
+</html>
