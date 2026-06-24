@@ -259,6 +259,54 @@
         }
         .btn-stop:hover { background: rgba(229, 115, 115, 0.3); }
 
+        /* Camera selector */
+        .cam-selector {
+            padding: 12px 20px;
+            border-top: 1px solid var(--border);
+            margin-top: auto;
+        }
+        .cam-source-tabs {
+            display: flex;
+            gap: 0;
+            margin-bottom: 10px;
+            background: rgba(255,255,255,0.04);
+            border-radius: var(--radius);
+            overflow: hidden;
+        }
+        .cam-source-tab {
+            flex: 1;
+            padding: 8px 12px;
+            text-align: center;
+            cursor: pointer;
+            font-size: 0.85rem;
+            font-weight: 500;
+            border: none;
+            background: transparent;
+            color: #888;
+            transition: all 0.2s;
+        }
+        .cam-source-tab.active {
+            background: rgba(79, 195, 247, 0.15);
+            color: var(--accent);
+        }
+        .cam-source-tab:hover:not(.active) { color: #bbb; }
+        .cam-device-select {
+            width: 100%;
+            padding: 8px 10px;
+            background: rgba(255,255,255,0.06);
+            border: 1px solid var(--border);
+            border-radius: 6px;
+            color: var(--text);
+            font-size: 0.85rem;
+            outline: none;
+            cursor: pointer;
+        }
+        .cam-device-select:focus { border-color: var(--accent); }
+        .cam-device-select option {
+            background: var(--panel-bg);
+            color: var(--text);
+        }
+
         /* Toast */
         .toast {
             position: fixed;
@@ -378,6 +426,18 @@
             </div>
         </div>
 
+        <!-- 摄像头选择器 -->
+        <div class="cam-selector">
+            <div class="section-title">📹 摄像头源</div>
+            <div class="cam-source-tabs">
+                <button class="cam-source-tab active" data-source="backend" onclick="switchCamSource('backend')">🖥 电脑摄像头</button>
+                <button class="cam-source-tab" data-source="browser" onclick="switchCamSource('browser')">🌐 浏览器摄像头</button>
+            </div>
+            <select class="cam-device-select" id="cam-device-select" onchange="onCamDeviceChange()">
+                <option value="">正在检测摄像头…</option>
+            </select>
+        </div>
+
         <!-- 控制按钮 -->
         <div class="controls">
             <button class="btn btn-start" id="btn-start" onclick="startTracking()">▶ 开始追踪</button>
@@ -391,16 +451,105 @@
 <script>
 // ======================== 全局状态 ========================
 let ws = null;
+let currentWsUrl = '';           // 当前 WebSocket URL（重连用）
 let reconnectTimer = null;
 let reconnectAttempts = 0;
 const MAX_RECONNECT_ATTEMPTS = 10;
-const RECONNECT_BASE_DELAY = 1000;  // 1秒起步
+const RECONNECT_BASE_DELAY = 1000;
 let intentionalStop = false;
+let switching = false;  // 切换摄像头中，抑制 onclose 重连和状态闪烁
 
 let videoImg = document.getElementById('video-feed');
 let placeholder = document.getElementById('video-placeholder');
 let statusDot = document.getElementById('status-dot');
 let statusText = document.getElementById('status-text');
+let frameLoading = false;  // 帧加载中标记，防积压
+
+// 摄像头源状态
+let currentCamSource = 'backend';  // 'backend' | 'browser'
+let browserStream = null;          // MediaStream
+let browserCanvas = null;
+let browserCtx = null;
+let browserInterval = null;
+
+// ======================== 摄像头源切换 ========================
+function switchCamSource(source) {
+    const wasTracking = ws && ws.readyState === WebSocket.OPEN;
+
+    currentCamSource = source;
+    document.querySelectorAll('.cam-source-tab').forEach(t => {
+        t.classList.toggle('active', t.dataset.source === source);
+    });
+    loadCamDeviceList();
+
+    if (wasTracking) {
+        switching = true;
+        stopTracking(false);
+        setTimeout(() => { switching = false; startTracking(); }, 200);
+    }
+}
+
+function onCamDeviceChange() {
+    if (!(ws && ws.readyState === WebSocket.OPEN)) return;
+    switching = true;
+    stopTracking(false);
+    setTimeout(() => { switching = false; startTracking(); }, 200);
+}
+
+async function loadCamDeviceList() {
+    const sel = document.getElementById('cam-device-select');
+    if (currentCamSource === 'browser') {
+        sel.innerHTML = '<option value="">正在检测浏览器摄像头…</option>';
+        try {
+            // 先尝试获取权限以拿到设备标签
+            let tempStream = null;
+            try {
+                tempStream = await navigator.mediaDevices.getUserMedia({ video: true, audio: false });
+                if (tempStream) {
+                    tempStream.getTracks().forEach(t => t.stop());
+                }
+            } catch (permErr) {
+                // 权限未授予，仍尝试枚举（标签可能为空）
+                console.warn('getUserMedia 权限未授予:', permErr.message);
+            }
+
+            const devices = await navigator.mediaDevices.enumerateDevices();
+            const videos = devices.filter(d => d.kind === 'videoinput');
+
+            if (videos.length === 0) {
+                sel.innerHTML = '<option value="">未检测到浏览器摄像头</option>';
+            } else {
+                sel.innerHTML = videos.map((d, i) =>
+                    `<option value="${d.deviceId}">${d.label || '摄像头 ' + (i + 1)}</option>`
+                ).join('');
+                // 默认选中第一个
+                if (videos.length > 0 && videos[0].deviceId) {
+                    sel.value = videos[0].deviceId;
+                }
+            }
+        } catch (e) {
+            console.error('枚举摄像头失败:', e);
+            sel.innerHTML = '<option value="">枚举失败，请检查浏览器权限</option>';
+        }
+    } else {
+        // 电脑摄像头：从后端获取列表
+        sel.innerHTML = '<option value="">正在检测电脑摄像头…</option>';
+        try {
+            const resp = await fetch('/api/cameras');
+            const data = await resp.json();
+            const cams = data.cameras || [];
+            if (cams.length === 0) {
+                sel.innerHTML = '<option value="">未检测到电脑摄像头</option>';
+            } else {
+                sel.innerHTML = cams.map(c =>
+                    `<option value="${c.id}">${c.name}</option>`
+                ).join('');
+            }
+        } catch (e) {
+            sel.innerHTML = '<option value="">获取摄像头列表失败</option>';
+        }
+    }
+}
 
 // ======================== WebSocket 视频流 ========================
 function startTracking() {
@@ -410,47 +559,136 @@ function startTracking() {
         showToast('已经在追踪中', 'success');
         return;
     }
-    connectWebSocket();
+
+    if (currentCamSource === 'browser') {
+        startBrowserCamera();
+    } else {
+        startBackendCamera();
+    }
 }
 
-function connectWebSocket() {
+function startBackendCamera() {
+    const deviceId = document.getElementById('cam-device-select').value || '0';
+    const protocol = location.protocol === 'https:' ? 'wss:' : 'ws:';
+    const wsUrl = `${protocol}//${location.host}/ws/video?device_id=${deviceId}`;
+    connectWebSocket(wsUrl);
+}
+
+async function startBrowserCamera() {
+    const deviceId = document.getElementById('cam-device-select').value;
+    try {
+        const constraints = {
+            video: deviceId ? { deviceId: { exact: deviceId } } : true,
+            audio: false,
+        };
+        browserStream = await navigator.mediaDevices.getUserMedia(constraints);
+
+        // 创建隐藏 canvas 用于捕获帧
+        browserCanvas = document.createElement('canvas');
+        browserCtx = browserCanvas.getContext('2d');
+        const video = document.createElement('video');
+        video.srcObject = browserStream;
+        video.playsInline = true;
+        await video.play();
+
+        browserCanvas.width = 640;
+        browserCanvas.height = 480;
+
+        const protocol = location.protocol === 'https:' ? 'wss:' : 'ws:';
+        const wsUrl = `${protocol}//${location.host}/ws/browser_video`;
+        connectWebSocket(wsUrl);
+
+        // 等待 WebSocket 连接建立
+        await new Promise((resolve, reject) => {
+            const check = () => {
+                if (ws && ws.readyState === WebSocket.OPEN) resolve();
+                else if (ws && ws.readyState === WebSocket.CLOSED) reject(new Error('WS closed'));
+                else setTimeout(check, 50);
+            };
+            setTimeout(check, 50);
+        });
+
+        // 定时捕获并发送帧 (~12 FPS，二进制直发无 base64 开销)
+        let sending = false;
+        browserInterval = setInterval(() => {
+            if (sending) return;
+            if (!browserCtx || !video || video.readyState < 2) return;
+            if (!ws || ws.readyState !== WebSocket.OPEN) return;
+
+            browserCtx.drawImage(video, 0, 0, 640, 480);
+            sending = true;
+            browserCanvas.toBlob(blob => {
+                sending = false;
+                if (!blob || !ws || ws.readyState !== WebSocket.OPEN) return;
+                try { ws.send(blob); } catch (e) {}
+            }, 'image/jpeg', 0.45);
+        }, 80);  // ~12 FPS
+
+    } catch (err) {
+        showToast('浏览器摄像头错误: ' + err.message, 'error');
+    }
+}
+
+function connectWebSocket(wsUrl) {
+    if (wsUrl) currentWsUrl = wsUrl;  // 保存 URL，供重连使用
+    if (!currentWsUrl) return;
+
     if (ws) {
         try { ws.close(); } catch (e) {}
         ws = null;
     }
 
-    const protocol = location.protocol === 'https:' ? 'wss:' : 'ws:';
-    const wsUrl = `${protocol}//${location.host}/ws/video`;
-
-    ws = new WebSocket(wsUrl);
+    ws = new WebSocket(currentWsUrl);
+    ws.binaryType = 'arraybuffer';  // 接收二进制 JPEG 帧
 
     ws.onopen = () => {
         reconnectAttempts = 0;
         setStatus(true);
         showToast('摄像头已连接', 'success');
+
+        // 每 8 秒发 ping 保持连接
+        const keepalive = setInterval(() => {
+            if (ws && ws.readyState === WebSocket.OPEN) {
+                try { ws.send('ping'); } catch (e) {}
+            } else {
+                clearInterval(keepalive);
+            }
+        }, 8000);
+        // 关闭时清理
+        const origClose = ws.onclose;
+        ws.addEventListener('close', () => clearInterval(keepalive), { once: true });
     };
 
     ws.onmessage = (event) => {
-        const data = JSON.parse(event.data);
+        // 二进制帧 = JPEG 图片
+        if (event.data instanceof ArrayBuffer) {
+            if (frameLoading) return;  // 上一帧未渲染完，丢弃
+            frameLoading = true;
 
-        // 心跳包忽略
-        if (data.heartbeat) return;
+            const blob = new Blob([event.data], { type: 'image/jpeg' });
+            const url = URL.createObjectURL(blob);
 
-        if (data.error) {
-            showToast('错误: ' + data.error, 'error');
+            const prevUrl = videoImg.src;
+            videoImg.onload = videoImg.onerror = () => {
+                frameLoading = false;
+                videoImg.onload = videoImg.onerror = null;
+                if (prevUrl && prevUrl.startsWith('blob:')) URL.revokeObjectURL(prevUrl);
+            };
+            videoImg.src = url;
+            videoImg.style.display = 'block';
+            placeholder.style.display = 'none';
             return;
         }
 
-        // 更新视频帧
-        videoImg.src = data.image;
-        videoImg.style.display = 'block';
-        placeholder.style.display = 'none';
+        // 文本帧 = JSON（人脸数据/心跳/错误）
+        const data = JSON.parse(event.data);
+        if (data.heartbeat) return;
+        if (data.error) { showToast('错误: ' + data.error, 'error'); return; }
 
-        // 更新参考人脸数量
-        document.getElementById('ref-count').textContent = data.ref_count || 0;
-
-        // 更新当前检测信息
-        updateFaceInfo(data.faces || []);
+        if (data.faces) {
+            document.getElementById('ref-count').textContent = data.ref_count || 0;
+            updateFaceInfo(data.faces);
+        }
     };
 
     ws.onerror = () => {
@@ -458,6 +696,11 @@ function connectWebSocket() {
     };
 
     ws.onclose = () => {
+        frameLoading = false;
+
+        // 切换摄像头中：不改变 UI 状态，不触发重连
+        if (switching) return;
+
         setStatus(false);
         videoImg.style.display = 'none';
         placeholder.style.display = '';
@@ -469,17 +712,31 @@ function connectWebSocket() {
             reconnectAttempts++;
             showToast(`连接断开，${(delay/1000).toFixed(0)}秒后重连 (${reconnectAttempts}/${MAX_RECONNECT_ATTEMPTS})`, 'error');
             clearTimeout(reconnectTimer);
-            reconnectTimer = setTimeout(connectWebSocket, delay);
+            reconnectTimer = setTimeout(() => connectWebSocket(), delay);
         } else if (reconnectAttempts >= MAX_RECONNECT_ATTEMPTS) {
             showToast('重连次数已达上限，请手动点击开始', 'error');
         }
     };
 }
 
-function stopTracking() {
+function stopTracking(showMsg = true) {
     intentionalStop = true;
+    frameLoading = false;
     clearTimeout(reconnectTimer);
     reconnectAttempts = 0;
+
+    // 清理浏览器摄像头
+    if (browserInterval) {
+        clearInterval(browserInterval);
+        browserInterval = null;
+    }
+    if (browserStream) {
+        browserStream.getTracks().forEach(t => t.stop());
+        browserStream = null;
+    }
+    browserCanvas = null;
+    browserCtx = null;
+
     if (ws) {
         try { ws.send('stop'); } catch (e) {}
         ws.close();
@@ -489,7 +746,7 @@ function stopTracking() {
     videoImg.style.display = 'none';
     placeholder.style.display = '';
     updateFaceInfo([]);
-    showToast('已停止追踪');
+    if (showMsg) showToast('已停止追踪');
 }
 
 function setStatus(online) {
@@ -499,11 +756,11 @@ function setStatus(online) {
         statusDot.className = 'status-dot online';
         statusText.textContent = '追踪中';
         btnStart.style.display = 'none';
-        btnStop.style.display = '';
+        btnStop.style.display = 'block';
     } else {
         statusDot.className = 'status-dot offline';
         statusText.textContent = '未连接';
-        btnStart.style.display = '';
+        btnStart.style.display = 'block';
         btnStop.style.display = 'none';
     }
 }
@@ -767,6 +1024,7 @@ function showToast(msg, type = 'success') {
 
 // ======================== 初始化 ========================
 refreshRefList();
+loadCamDeviceList();
 </script>
 
 </body>

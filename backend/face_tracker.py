@@ -294,11 +294,6 @@ class FaceTracker:
             # 人脸框 ID：在人身上则与人共用，否则独立追踪
             if parent_tid >= 0:
                 face_track_id = parent_tid  # 共用人体框 ID
-                # 同步到人体追踪表，让后续 IoU 匹配也认这个框
-                self._tracked[face_track_id] = TrackedFace(
-                    track_id=face_track_id, bbox=(ix1, iy1, ix2, iy2),
-                    label="", box_type="person",
-                )
             else:
                 face_track_id = self._assign_track((ix1, iy1, ix2, iy2), box_type="face")
 
