@@ -47,6 +47,15 @@
         }
         .status-dot.online { background: #4caf50; box-shadow: 0 0 8px #4caf50; }
         .status-dot.offline { background: #e57373; }
+        .status-dot.connecting {
+            background: #ffb74d;
+            box-shadow: 0 0 6px #ffb74d;
+            animation: pulse 1s ease-in-out infinite;
+        }
+        @keyframes pulse {
+            0%, 100% { opacity: 1; }
+            50% { opacity: 0.35; }
+        }
         #status-text { font-size: 0.85rem; color: #999; }
 
         /* Main layout */
@@ -68,7 +77,8 @@
             overflow: hidden;
             min-width: 0;
         }
-        .video-panel img {
+        .video-panel img,
+        .video-panel canvas {
             width: 100%;
             height: 100%;
             object-fit: contain;
@@ -93,6 +103,12 @@
             display: flex;
             flex-direction: column;
             flex-shrink: 0;
+            overflow-y: auto;
+            scrollbar-width: none;           /* Firefox */
+            -ms-overflow-style: none;        /* IE/Edge 旧版 */
+        }
+        .side-panel::-webkit-scrollbar {
+            display: none;                   /* Chrome / Safari / Edge */
         }
         .section {
             padding: 16px 20px;
@@ -263,7 +279,6 @@
         .cam-selector {
             padding: 12px 20px;
             border-top: 1px solid var(--border);
-            margin-top: auto;
         }
         .cam-source-tabs {
             display: flex;
@@ -307,23 +322,43 @@
             color: var(--text);
         }
 
-        /* Toast */
+        /* Toast — 纯毛玻璃，无边框 */
         .toast {
             position: fixed;
-            top: 20px;
-            right: 20px;
-            padding: 12px 20px;
-            border-radius: 8px;
-            font-size: 0.85rem;
+            top: 50%;
+            left: 50%;
+            transform: translate(-50%, -50%);
+            padding: 16px 32px;
+            border-radius: 20px;
+            font-size: 0.9rem;
+            font-weight: 500;
             z-index: 1000;
-            animation: slideIn 0.3s ease;
+            animation: toastIn 0.35s cubic-bezier(0.16, 1, 0.3, 1);
             pointer-events: none;
+            text-align: center;
+            min-width: 140px;
+            max-width: 80vw;
+            backdrop-filter: blur(28px) saturate(160%);
+            -webkit-backdrop-filter: blur(28px) saturate(160%);
+            background: rgba(20, 22, 30, 0.65);
+            border: none;
+            box-shadow: 0 8px 32px rgba(0, 0, 0, 0.4);
+            color: #e8e8e8;
+            text-shadow: 0 1px 3px rgba(0, 0, 0, 0.3);
         }
-        .toast.success { background: rgba(129, 199, 132, 0.9); color: #000; }
-        .toast.error { background: rgba(229, 115, 115, 0.9); color: #fff; }
-        @keyframes slideIn {
-            from { transform: translateX(100px); opacity: 0; }
-            to { transform: translateX(0); opacity: 1; }
+        .toast.success {
+            color: #a5d6a7;
+            background: rgba(20, 30, 22, 0.65);
+            box-shadow: 0 8px 32px rgba(0, 0, 0, 0.4), 0 0 40px rgba(129, 199, 132, 0.08);
+        }
+        .toast.error {
+            color: #ef9a9a;
+            background: rgba(30, 20, 20, 0.65);
+            box-shadow: 0 8px 32px rgba(0, 0, 0, 0.4), 0 0 40px rgba(229, 115, 115, 0.08);
+        }
+        @keyframes toastIn {
+            from { transform: translate(-50%, -50%) scale(0.88); opacity: 0; }
+            to   { transform: translate(-50%, -50%) scale(1);    opacity: 1; }
         }
 
         /* Lightbox 放大预览 */
@@ -390,7 +425,7 @@
             <div class="icon">📷</div>
             <p>点击「开始追踪」启动摄像头</p>
         </div>
-        <img id="video-feed" style="display:none" alt="Camera Feed">
+        <canvas id="video-canvas" style="display:none"></canvas>
     </div>
 
     <!-- 侧边栏 -->
@@ -432,10 +467,86 @@
             <div class="cam-source-tabs">
                 <button class="cam-source-tab active" data-source="backend" onclick="switchCamSource('backend')">🖥 电脑摄像头</button>
                 <button class="cam-source-tab" data-source="browser" onclick="switchCamSource('browser')">🌐 浏览器摄像头</button>
+                <button class="cam-source-tab" data-source="ipcam" onclick="switchCamSource('ipcam')">📡 IP 摄像头</button>
+                <button class="cam-source-tab" data-source="dahua" onclick="switchCamSource('dahua')">🔌 大华SDK</button>
             </div>
             <select class="cam-device-select" id="cam-device-select" onchange="onCamDeviceChange()">
                 <option value="">正在检测摄像头…</option>
             </select>
+            <!-- IP 摄像头配置面板（默认隐藏） -->
+            <div id="ipcam-config" style="display:none; margin-top: 10px;">
+                <div style="display:flex; gap:6px; margin-bottom:6px;">
+                    <input type="text" id="ipcam-name" placeholder="名称（如：大华门口）" style="flex:1; background:rgba(255,255,255,0.06); border:1px solid var(--border); border-radius:6px; color:var(--text); padding:6px 10px; font-size:0.8rem; outline:none;">
+                </div>
+                <div style="display:flex; gap:6px; margin-bottom:6px;">
+                    <input type="text" id="ipcam-ip" placeholder="IP 地址" value="192.168.1.108" style="flex:2; background:rgba(255,255,255,0.06); border:1px solid var(--border); border-radius:6px; color:var(--text); padding:6px 10px; font-size:0.8rem; outline:none;">
+                    <input type="number" id="ipcam-port" placeholder="端口" value="554" style="flex:1; background:rgba(255,255,255,0.06); border:1px solid var(--border); border-radius:6px; color:var(--text); padding:6px 10px; font-size:0.8rem; outline:none;">
+                </div>
+                <div style="display:flex; gap:6px; margin-bottom:6px;">
+                    <input type="text" id="ipcam-user" placeholder="用户名" value="admin" style="flex:1; background:rgba(255,255,255,0.06); border:1px solid var(--border); border-radius:6px; color:var(--text); padding:6px 10px; font-size:0.8rem; outline:none;">
+                    <input type="password" id="ipcam-pwd" placeholder="密码" value="admin111" style="flex:1; background:rgba(255,255,255,0.06); border:1px solid var(--border); border-radius:6px; color:var(--text); padding:6px 10px; font-size:0.8rem; outline:none;">
+                </div>
+                <div style="display:flex; gap:6px; margin-bottom:6px;">
+                    <select id="ipcam-channel" style="flex:1; background:rgba(255,255,255,0.06); border:1px solid var(--border); border-radius:6px; color:var(--text); padding:6px 10px; font-size:0.8rem; outline:none;">
+                        <option value="1">通道 1</option>
+                        <option value="2">通道 2</option>
+                        <option value="3">通道 3</option>
+                        <option value="4">通道 4</option>
+                    </select>
+                    <select id="ipcam-subtype" style="flex:1; background:rgba(255,255,255,0.06); border:1px solid var(--border); border-radius:6px; color:var(--text); padding:6px 10px; font-size:0.8rem; outline:none;">
+                        <option value="0">主码流</option>
+                        <option value="1">辅码流</option>
+                    </select>
+                </div>
+                <div style="display:flex; gap:6px;">
+                    <button onclick="testIpCamera()" style="flex:1; padding:7px; border:1px solid var(--border); border-radius:6px; background:rgba(255,255,255,0.04); color:var(--text); cursor:pointer; font-size:0.8rem;">测试连接</button>
+                    <button onclick="addIpCamera()" style="flex:1; padding:7px; border:none; border-radius:6px; background:var(--accent); color:#000; cursor:pointer; font-weight:600; font-size:0.8rem;">+ 添加摄像头</button>
+                </div>
+                <div style="display:flex; gap:6px; margin-top:6px;">
+                    <select id="ipcam-delete-select" style="flex:1; background:rgba(255,255,255,0.06); border:1px solid var(--border); border-radius:6px; color:var(--text); padding:6px 10px; font-size:0.8rem; outline:none;">
+                        <option value="">选择要删除的摄像头...</option>
+                    </select>
+                    <button onclick="deleteIpCamera()" style="padding:7px 12px; border:1px solid var(--danger); border-radius:6px; background:rgba(229,115,115,0.1); color:var(--danger); cursor:pointer; font-size:0.8rem;">删除</button>
+                </div>
+                <div id="ipcam-status" style="margin-top:6px; font-size:0.75rem; color:#888;"></div>
+            </div>
+            <!-- 大华 SDK 配置面板（默认隐藏） -->
+            <div id="dahua-config" style="display:none; margin-top: 10px;">
+                <p style="font-size:0.75rem; color:#888; margin-bottom:8px;">使用大华官方 SDK 连接（端口 37777），比 RTSP 更稳定可靠</p>
+                <div style="display:flex; gap:6px; margin-bottom:6px;">
+                    <input type="text" id="dahua-name" placeholder="名称" value="大华摄像头" style="flex:1; background:rgba(255,255,255,0.06); border:1px solid var(--border); border-radius:6px; color:var(--text); padding:6px 10px; font-size:0.8rem; outline:none;">
+                </div>
+                <div style="display:flex; gap:6px; margin-bottom:6px;">
+                    <input type="text" id="dahua-ip" placeholder="IP 地址" value="192.168.1.108" style="flex:2; background:rgba(255,255,255,0.06); border:1px solid var(--border); border-radius:6px; color:var(--text); padding:6px 10px; font-size:0.8rem; outline:none;">
+                    <input type="number" id="dahua-port" placeholder="端口" value="37777" style="flex:1; background:rgba(255,255,255,0.06); border:1px solid var(--border); border-radius:6px; color:var(--text); padding:6px 10px; font-size:0.8rem; outline:none;">
+                </div>
+                <div style="display:flex; gap:6px; margin-bottom:6px;">
+                    <input type="text" id="dahua-user" placeholder="用户名" value="admin" style="flex:1; background:rgba(255,255,255,0.06); border:1px solid var(--border); border-radius:6px; color:var(--text); padding:6px 10px; font-size:0.8rem; outline:none;">
+                    <input type="password" id="dahua-pwd" placeholder="密码" value="admin111" style="flex:1; background:rgba(255,255,255,0.06); border:1px solid var(--border); border-radius:6px; color:var(--text); padding:6px 10px; font-size:0.8rem; outline:none;">
+                </div>
+                <div style="display:flex; gap:6px; margin-bottom:6px;">
+                    <select id="dahua-channel" style="flex:1; background:rgba(255,255,255,0.06); border:1px solid var(--border); border-radius:6px; color:var(--text); padding:6px 10px; font-size:0.8rem; outline:none;">
+                        <option value="1">通道 1</option>
+                        <option value="2">通道 2</option>
+                        <option value="3">通道 3</option>
+                        <option value="4">通道 4</option>
+                    </select>
+                    <select id="dahua-subtype" style="flex:1; background:rgba(255,255,255,0.06); border:1px solid var(--border); border-radius:6px; color:var(--text); padding:6px 10px; font-size:0.8rem; outline:none;">
+                        <option value="0">主码流</option>
+                        <option value="1">辅码流</option>
+                    </select>
+                </div>
+                <div style="display:flex; gap:6px;">
+                    <button onclick="addDahuaCamera()" style="flex:1; padding:7px; border:none; border-radius:6px; background:var(--accent); color:#000; cursor:pointer; font-weight:600; font-size:0.8rem;">+ 添加大华摄像头</button>
+                </div>
+                <div style="display:flex; gap:6px; margin-top:6px;">
+                    <select id="dahua-delete-select" style="flex:1; background:rgba(255,255,255,0.06); border:1px solid var(--border); border-radius:6px; color:var(--text); padding:6px 10px; font-size:0.8rem; outline:none;">
+                        <option value="">选择要删除的摄像头...</option>
+                    </select>
+                    <button onclick="deleteDahuaCamera()" style="padding:7px 12px; border:1px solid var(--danger); border-radius:6px; background:rgba(229,115,115,0.1); color:var(--danger); cursor:pointer; font-size:0.8rem;">删除</button>
+                </div>
+                <div id="dahua-status" style="margin-top:6px; font-size:0.75rem; color:#888;"></div>
+            </div>
         </div>
 
         <!-- 控制按钮 -->
@@ -459,18 +570,27 @@ const RECONNECT_BASE_DELAY = 1000;
 let intentionalStop = false;
 let switching = false;  // 切换摄像头中，抑制 onclose 重连和状态闪烁
 
-let videoImg = document.getElementById('video-feed');
+let videoCanvas = document.getElementById('video-canvas');
+let videoCtx = videoCanvas.getContext('2d', { alpha: false });  // 禁用 alpha 通道提速
 let placeholder = document.getElementById('video-placeholder');
 let statusDot = document.getElementById('status-dot');
 let statusText = document.getElementById('status-text');
 let frameLoading = false;  // 帧加载中标记，防积压
 
+// 初始化 canvas（首帧到达后自动适配原生分辨率）
+videoCanvas.width = 640;
+videoCanvas.height = 480;
+let canvasSized = false;  // 首帧后锁定分辨率，避免每帧 resize
+
 // 摄像头源状态
-let currentCamSource = 'backend';  // 'backend' | 'browser'
+let currentCamSource = 'backend';  // 'backend' | 'browser' | 'ipcam'
 let browserStream = null;          // MediaStream
+let browserVideoEl = null;         // 本地 video 元素（直显用）
 let browserCanvas = null;
 let browserCtx = null;
 let browserInterval = null;
+let browserRenderId = null;        // requestAnimationFrame ID
+let ipCamId = null;                // 当前选中的 IP 摄像头 ID
 
 // ======================== 摄像头源切换 ========================
 function switchCamSource(source) {
@@ -480,12 +600,18 @@ function switchCamSource(source) {
     document.querySelectorAll('.cam-source-tab').forEach(t => {
         t.classList.toggle('active', t.dataset.source === source);
     });
+
+    // 显示/隐藏配置面板
+    document.getElementById('ipcam-config').style.display = source === 'ipcam' ? 'block' : 'none';
+    document.getElementById('dahua-config').style.display = source === 'dahua' ? 'block' : 'none';
+
     loadCamDeviceList();
 
     if (wasTracking) {
         switching = true;
         stopTracking(false);
-        setTimeout(() => { switching = false; startTracking(); }, 200);
+        // 不设 setTimeout：switching 标志由 ws.onopen 清除，覆盖整个切换过程
+        startTracking();
     }
 }
 
@@ -493,50 +619,96 @@ function onCamDeviceChange() {
     if (!(ws && ws.readyState === WebSocket.OPEN)) return;
     switching = true;
     stopTracking(false);
-    setTimeout(() => { switching = false; startTracking(); }, 200);
+    // switching 由 ws.onopen 清除
+    startTracking();
 }
+
+let _loadCamSeq = 0;  // 请求序号，防异步竞态
 
 async function loadCamDeviceList() {
     const sel = document.getElementById('cam-device-select');
-    if (currentCamSource === 'browser') {
-        sel.innerHTML = '<option value="">正在检测浏览器摄像头…</option>';
+    const seq = ++_loadCamSeq;  // 递增序号
+    const source = currentCamSource;  // 快照当前源
+
+    sel.innerHTML = '<option value="">正在检测…</option>';
+    sel.disabled = true;
+
+    if (source === 'browser') {
         try {
-            // 先尝试获取权限以拿到设备标签
             let tempStream = null;
             try {
                 tempStream = await navigator.mediaDevices.getUserMedia({ video: true, audio: false });
-                if (tempStream) {
-                    tempStream.getTracks().forEach(t => t.stop());
-                }
+                if (tempStream) tempStream.getTracks().forEach(t => t.stop());
             } catch (permErr) {
-                // 权限未授予，仍尝试枚举（标签可能为空）
                 console.warn('getUserMedia 权限未授予:', permErr.message);
             }
 
+            if (seq !== _loadCamSeq) return;  // 已被新请求取代，丢弃
             const devices = await navigator.mediaDevices.enumerateDevices();
-            const videos = devices.filter(d => d.kind === 'videoinput');
+            if (seq !== _loadCamSeq) return;
 
+            const videos = devices.filter(d => d.kind === 'videoinput');
             if (videos.length === 0) {
                 sel.innerHTML = '<option value="">未检测到浏览器摄像头</option>';
             } else {
-                sel.innerHTML = videos.map((d, i) =>
+                // 去重：同一 deviceId 只保留一个
+                const seen = new Set();
+                const unique = videos.filter(d => {
+                    if (seen.has(d.deviceId)) return false;
+                    seen.add(d.deviceId);
+                    return true;
+                });
+                sel.innerHTML = unique.map((d, i) =>
                     `<option value="${d.deviceId}">${d.label || '摄像头 ' + (i + 1)}</option>`
                 ).join('');
-                // 默认选中第一个
-                if (videos.length > 0 && videos[0].deviceId) {
-                    sel.value = videos[0].deviceId;
-                }
             }
         } catch (e) {
+            if (seq !== _loadCamSeq) return;
             console.error('枚举摄像头失败:', e);
             sel.innerHTML = '<option value="">枚举失败，请检查浏览器权限</option>';
         }
+    } else if (source === 'ipcam') {
+        try {
+            const resp = await fetch('/api/ip_cameras');
+            if (seq !== _loadCamSeq) return;
+            const data = await resp.json();
+            if (seq !== _loadCamSeq) return;
+            const cams = data.cameras || [];
+            if (cams.length === 0) {
+                sel.innerHTML = '<option value="">暂无已注册的 IP 摄像头，请先添加</option>';
+            } else {
+                sel.innerHTML = cams.map(c =>
+                    `<option value="${c.id}">${c.name}</option>`
+                ).join('');
+            }
+        } catch (e) {
+            if (seq !== _loadCamSeq) return;
+            sel.innerHTML = '<option value="">获取 IP 摄像头列表失败</option>';
+        }
+    } else if (source === 'dahua') {
+        try {
+            const resp = await fetch('/api/dahua_cameras');
+            if (seq !== _loadCamSeq) return;
+            const data = await resp.json();
+            if (seq !== _loadCamSeq) return;
+            const cams = data.cameras || [];
+            if (cams.length === 0) {
+                sel.innerHTML = '<option value="">暂无已注册的大华摄像头，请先添加</option>';
+            } else {
+                sel.innerHTML = cams.map(c =>
+                    `<option value="${c.id}">${c.name}</option>`
+                ).join('');
+            }
+        } catch (e) {
+            if (seq !== _loadCamSeq) return;
+            sel.innerHTML = '<option value="">获取大华摄像头列表失败</option>';
+        }
     } else {
-        // 电脑摄像头：从后端获取列表
-        sel.innerHTML = '<option value="">正在检测电脑摄像头…</option>';
         try {
             const resp = await fetch('/api/cameras');
+            if (seq !== _loadCamSeq) return;
             const data = await resp.json();
+            if (seq !== _loadCamSeq) return;
             const cams = data.cameras || [];
             if (cams.length === 0) {
                 sel.innerHTML = '<option value="">未检测到电脑摄像头</option>';
@@ -546,8 +718,183 @@ async function loadCamDeviceList() {
                 ).join('');
             }
         } catch (e) {
+            if (seq !== _loadCamSeq) return;
             sel.innerHTML = '<option value="">获取摄像头列表失败</option>';
         }
+    }
+
+    if (seq === _loadCamSeq) sel.disabled = false;
+
+    // 同步更新删除下拉框
+    if (source === 'ipcam') updateDeleteSelect('ipcam-delete-select', '/api/ip_cameras');
+    else if (source === 'dahua') updateDeleteSelect('dahua-delete-select', '/api/dahua_cameras');
+}
+
+async function updateDeleteSelect(selectId, apiUrl) {
+    const sel = document.getElementById(selectId);
+    if (!sel) return;
+    try {
+        const resp = await fetch(apiUrl);
+        const data = await resp.json();
+        const cams = data.cameras || [];
+        sel.innerHTML = '<option value="">选择要删除的摄像头...</option>' +
+            cams.map(c => `<option value="${c.id}">${c.name}</option>`).join('');
+    } catch (e) { /* ignore */ }
+}
+
+// ======================== 删除管理 ========================
+async function deleteIpCamera() {
+    const sel = document.getElementById('ipcam-delete-select');
+    const camId = sel.value;
+    if (!camId) { showToast('请选择要删除的摄像头', 'error'); return; }
+    try {
+        const resp = await fetch(`/api/ip_cameras/${camId}`, { method: 'DELETE' });
+        if (resp.ok) { showToast('IP 摄像头已删除', 'success'); loadCamDeviceList(); }
+        else { const d = await resp.json(); showToast('删除失败: ' + (d.error || '未知错误'), 'error'); }
+    } catch (e) { showToast('删除请求失败: ' + e.message, 'error'); }
+}
+
+async function deleteDahuaCamera() {
+    const sel = document.getElementById('dahua-delete-select');
+    const camId = sel.value;
+    if (!camId) { showToast('请选择要删除的摄像头', 'error'); return; }
+    try {
+        const resp = await fetch(`/api/dahua_cameras/${camId}`, { method: 'DELETE' });
+        if (resp.ok) { showToast('大华摄像头已删除', 'success'); loadCamDeviceList(); }
+        else { const d = await resp.json(); showToast('删除失败: ' + (d.error || '未知错误'), 'error'); }
+    } catch (e) { showToast('删除请求失败: ' + e.message, 'error'); }
+}
+
+// ======================== IP 摄像头管理 ========================
+async function addIpCamera() {
+    const name = document.getElementById('ipcam-name').value.trim() || 'IP摄像头';
+    const ip = document.getElementById('ipcam-ip').value.trim();
+    const port = parseInt(document.getElementById('ipcam-port').value) || 554;
+    const username = document.getElementById('ipcam-user').value.trim() || 'admin';
+    const password = document.getElementById('ipcam-pwd').value;
+    const channel = parseInt(document.getElementById('ipcam-channel').value) || 1;
+    const subtype = parseInt(document.getElementById('ipcam-subtype').value) || 0;
+
+    if (!ip) {
+        showToast('请输入 IP 地址', 'error');
+        return;
+    }
+
+    const statusEl = document.getElementById('ipcam-status');
+    statusEl.textContent = '正在添加并测试连接...';
+    statusEl.style.color = '#888';
+
+    try {
+        const resp = await fetch('/api/ip_cameras', {
+            method: 'POST',
+            headers: { 'Content-Type': 'application/json' },
+            body: JSON.stringify({ name, ip, port, username, password, channel, subtype }),
+        });
+        const data = await resp.json();
+
+        if (data.success) {
+            statusEl.textContent = data.connection_test
+                ? `✓ 添加成功，连接正常 (${data.rtsp_url})`
+                : `✓ 已添加，但连接测试失败，请检查参数 (${data.rtsp_url})`;
+            statusEl.style.color = data.connection_test ? 'var(--accent2)' : 'var(--danger)';
+            showToast(data.connection_test ? '摄像头添加成功' : '已添加但连接测试失败', data.connection_test ? 'success' : 'error');
+            loadCamDeviceList();
+        } else {
+            statusEl.textContent = '添加失败: ' + (data.error || '未知错误');
+            statusEl.style.color = 'var(--danger)';
+            showToast('添加失败: ' + (data.error || '未知错误'), 'error');
+        }
+    } catch (e) {
+        statusEl.textContent = '请求失败: ' + e.message;
+        statusEl.style.color = 'var(--danger)';
+        showToast('请求失败: ' + e.message, 'error');
+    }
+}
+
+async function testIpCamera() {
+    const ip = document.getElementById('ipcam-ip').value.trim();
+    const port = parseInt(document.getElementById('ipcam-port').value) || 554;
+    const username = document.getElementById('ipcam-user').value.trim() || 'admin';
+    const password = document.getElementById('ipcam-pwd').value;
+    const channel = parseInt(document.getElementById('ipcam-channel').value) || 1;
+    const subtype = parseInt(document.getElementById('ipcam-subtype').value) || 0;
+
+    if (!ip) {
+        showToast('请输入 IP 地址', 'error');
+        return;
+    }
+
+    const statusEl = document.getElementById('ipcam-status');
+    statusEl.textContent = '正在测试连接...';
+    statusEl.style.color = '#888';
+
+    try {
+        const resp = await fetch('/api/ip_cameras/test', {
+            method: 'POST',
+            headers: { 'Content-Type': 'application/json' },
+            body: JSON.stringify({ ip, port, username, password, channel, subtype }),
+        });
+        const data = await resp.json();
+
+        if (data.success) {
+            statusEl.textContent = '✓ 连接成功！';
+            statusEl.style.color = 'var(--accent2)';
+            showToast('连接成功', 'success');
+        } else {
+            statusEl.textContent = '✗ ' + (data.message || '连接失败');
+            statusEl.style.color = 'var(--danger)';
+            showToast('连接失败', 'error');
+        }
+    } catch (e) {
+        statusEl.textContent = '请求失败: ' + e.message;
+        statusEl.style.color = 'var(--danger)';
+        showToast('请求失败: ' + e.message, 'error');
+    }
+}
+
+// ======================== 大华 SDK 摄像头管理 ========================
+async function addDahuaCamera() {
+    const name = document.getElementById('dahua-name').value.trim() || '大华摄像头';
+    const ip = document.getElementById('dahua-ip').value.trim();
+    const port = parseInt(document.getElementById('dahua-port').value) || 37777;
+    const username = document.getElementById('dahua-user').value.trim() || 'admin';
+    const password = document.getElementById('dahua-pwd').value;
+    const channel = (parseInt(document.getElementById('dahua-channel').value) || 1) - 1;  // SDK 是 0-indexed
+    const subtype = parseInt(document.getElementById('dahua-subtype').value) || 0;
+
+    if (!ip) {
+        showToast('请输入 IP 地址', 'error');
+        return;
+    }
+
+    const statusEl = document.getElementById('dahua-status');
+    statusEl.textContent = '正在添加并测试连接...';
+    statusEl.style.color = '#888';
+
+    try {
+        const resp = await fetch('/api/dahua_cameras', {
+            method: 'POST',
+            headers: { 'Content-Type': 'application/json' },
+            body: JSON.stringify({ name, ip, port, username, password, channel, subtype }),
+        });
+        const data = await resp.json();
+
+        if (data.success) {
+            statusEl.textContent = data.connection_test
+                ? '✓ 添加成功，官方 SDK 连接正常'
+                : '✓ 已添加，但连接测试失败，请检查参数';
+            statusEl.style.color = data.connection_test ? 'var(--accent2)' : 'var(--danger)';
+            showToast(data.connection_test ? '大华摄像头添加成功' : '已添加但连接测试失败', data.connection_test ? 'success' : 'error');
+            loadCamDeviceList();
+        } else {
+            statusEl.textContent = '添加失败: ' + (data.error || '未知错误');
+            statusEl.style.color = 'var(--danger)';
+            showToast('添加失败: ' + (data.error || '未知错误'), 'error');
+        }
+    } catch (e) {
+        statusEl.textContent = '请求失败: ' + e.message;
+        statusEl.style.color = 'var(--danger)';
+        showToast('请求失败: ' + e.message, 'error');
     }
 }
 
@@ -560,8 +907,16 @@ function startTracking() {
         return;
     }
 
+    // 立即显示连接中状态
+    setStatus('connecting');
+    placeholder.innerHTML = '<div class="icon">📷</div><p>正在连接摄像头…</p>';
+
     if (currentCamSource === 'browser') {
         startBrowserCamera();
+    } else if (currentCamSource === 'ipcam') {
+        startIpCamera();
+    } else if (currentCamSource === 'dahua') {
+        startDahuaCamera();
     } else {
         startBackendCamera();
     }
@@ -571,6 +926,28 @@ function startBackendCamera() {
     const deviceId = document.getElementById('cam-device-select').value || '0';
     const protocol = location.protocol === 'https:' ? 'wss:' : 'ws:';
     const wsUrl = `${protocol}//${location.host}/ws/video?device_id=${deviceId}`;
+    connectWebSocket(wsUrl);
+}
+
+function startIpCamera() {
+    const camId = document.getElementById('cam-device-select').value;
+    if (!camId) {
+        showToast('请先添加 IP 摄像头', 'error');
+        return;
+    }
+    const protocol = location.protocol === 'https:' ? 'wss:' : 'ws:';
+    const wsUrl = `${protocol}//${location.host}/ws/ip_camera/${camId}`;
+    connectWebSocket(wsUrl);
+}
+
+function startDahuaCamera() {
+    const camId = document.getElementById('cam-device-select').value;
+    if (!camId) {
+        showToast('请先添加大华摄像头', 'error');
+        return;
+    }
+    const protocol = location.protocol === 'https:' ? 'wss:' : 'ws:';
+    const wsUrl = `${protocol}//${location.host}/ws/dahua_camera/${camId}`;
     connectWebSocket(wsUrl);
 }
 
@@ -586,10 +963,11 @@ async function startBrowserCamera() {
         // 创建隐藏 canvas 用于捕获帧
         browserCanvas = document.createElement('canvas');
         browserCtx = browserCanvas.getContext('2d');
-        const video = document.createElement('video');
-        video.srcObject = browserStream;
-        video.playsInline = true;
-        await video.play();
+        browserVideoEl = document.createElement('video');
+        browserVideoEl.srcObject = browserStream;
+        browserVideoEl.playsInline = true;
+        browserVideoEl.muted = true;
+        await browserVideoEl.play();
 
         browserCanvas.width = 640;
         browserCanvas.height = 480;
@@ -612,17 +990,36 @@ async function startBrowserCamera() {
         let sending = false;
         browserInterval = setInterval(() => {
             if (sending) return;
-            if (!browserCtx || !video || video.readyState < 2) return;
+            if (!browserCtx || !browserVideoEl || browserVideoEl.readyState < 2) return;
             if (!ws || ws.readyState !== WebSocket.OPEN) return;
 
-            browserCtx.drawImage(video, 0, 0, 640, 480);
+            browserCtx.drawImage(browserVideoEl, 0, 0, 640, 480);
             sending = true;
             browserCanvas.toBlob(blob => {
                 sending = false;
                 if (!blob || !ws || ws.readyState !== WebSocket.OPEN) return;
                 try { ws.send(blob); } catch (e) {}
-            }, 'image/jpeg', 0.45);
+            }, 'image/webp', 0.50);
         }, 80);  // ~12 FPS
+
+        // 启动本地视频直显 rAF 循环（零延迟）
+        const renderLocal = () => {
+            if (currentCamSource !== 'browser' || !browserVideoEl || browserVideoEl.readyState < 2) {
+                browserRenderId = requestAnimationFrame(renderLocal);
+                return;
+            }
+            const cw = videoCanvas.width, ch = videoCanvas.height;
+            const vw = browserVideoEl.videoWidth || 640, vh = browserVideoEl.videoHeight || 480;
+            const scale = Math.min(cw / vw, ch / vh);
+            const dw = vw * scale, dh = vh * scale;
+            const dx = (cw - dw) / 2, dy = (ch - dh) / 2;
+            videoCtx.clearRect(0, 0, cw, ch);
+            videoCtx.drawImage(browserVideoEl, dx, dy, dw, dh);
+            videoCanvas.style.display = 'block';
+            placeholder.style.display = 'none';
+            browserRenderId = requestAnimationFrame(renderLocal);
+        };
+        browserRenderId = requestAnimationFrame(renderLocal);
 
     } catch (err) {
         showToast('浏览器摄像头错误: ' + err.message, 'error');
@@ -642,9 +1039,13 @@ function connectWebSocket(wsUrl) {
     ws.binaryType = 'arraybuffer';  // 接收二进制 JPEG 帧
 
     ws.onopen = () => {
+        const wasSwitching = switching;
+        switching = false;  // 连接成功，清除切换标志
         reconnectAttempts = 0;
-        setStatus(true);
-        showToast('摄像头已连接', 'success');
+        setStatus('online');
+        if (!wasSwitching) {
+            showToast('摄像头已连接', 'success');
+        }
 
         // 每 8 秒发 ping 保持连接
         const keepalive = setInterval(() => {
@@ -655,35 +1056,52 @@ function connectWebSocket(wsUrl) {
             }
         }, 8000);
         // 关闭时清理
-        const origClose = ws.onclose;
         ws.addEventListener('close', () => clearInterval(keepalive), { once: true });
     };
 
     ws.onmessage = (event) => {
-        // 二进制帧 = JPEG 图片
+        // 二进制帧 = JPEG/WebP 图片 → createImageBitmap 离线程解码
+        // 浏览器摄像头模式跳过后端帧渲染（本地 rAF 直显，零延迟）
         if (event.data instanceof ArrayBuffer) {
-            if (frameLoading) return;  // 上一帧未渲染完，丢弃
+            if (currentCamSource === 'browser') return;  // 本地直显模式，跳过后端帧
+            if (frameLoading) return;
             frameLoading = true;
 
-            const blob = new Blob([event.data], { type: 'image/jpeg' });
-            const url = URL.createObjectURL(blob);
-
-            const prevUrl = videoImg.src;
-            videoImg.onload = videoImg.onerror = () => {
-                frameLoading = false;
-                videoImg.onload = videoImg.onerror = null;
-                if (prevUrl && prevUrl.startsWith('blob:')) URL.revokeObjectURL(prevUrl);
-            };
-            videoImg.src = url;
-            videoImg.style.display = 'block';
-            placeholder.style.display = 'none';
+            createImageBitmap(new Blob([event.data], { type: 'image/jpeg' }))
+                .then(bitmap => {
+                    frameLoading = false;
+                    // 首帧自适应原生分辨率
+                    if (!canvasSized) {
+                        videoCanvas.width = bitmap.width;
+                        videoCanvas.height = bitmap.height;
+                        canvasSized = true;
+                    }
+                    // 居中等比缩放绘制
+                    const cw = videoCanvas.width, ch = videoCanvas.height;
+                    const bw = bitmap.width, bh = bitmap.height;
+                    const scale = Math.min(cw / bw, ch / bh);
+                    const dw = bw * scale, dh = bh * scale;
+                    const dx = (cw - dw) / 2, dy = (ch - dh) / 2;
+                    videoCtx.clearRect(0, 0, cw, ch);
+                    videoCtx.drawImage(bitmap, dx, dy, dw, dh);
+                    bitmap.close();
+                    videoCanvas.style.display = 'block';
+                    placeholder.style.display = 'none';
+                })
+                .catch(() => {
+                    frameLoading = false;
+                });
             return;
         }
 
         // 文本帧 = JSON（人脸数据/心跳/错误）
         const data = JSON.parse(event.data);
         if (data.heartbeat) return;
-        if (data.error) { showToast('错误: ' + data.error, 'error'); return; }
+        // 切换期间收到旧连接的错误消息，静默忽略
+        if (data.error) {
+            if (!switching) showToast('错误: ' + data.error, 'error');
+            return;
+        }
 
         if (data.faces) {
             document.getElementById('ref-count').textContent = data.ref_count || 0;
@@ -698,11 +1116,19 @@ function connectWebSocket(wsUrl) {
     ws.onclose = () => {
         frameLoading = false;
 
-        // 切换摄像头中：不改变 UI 状态，不触发重连
-        if (switching) return;
+        // 切换摄像头中：如果新连接失败，也要回到离线状态
+        if (switching) {
+            switching = false;
+            setStatus('offline');
+            videoCanvas.style.display = 'none';
+            placeholder.style.display = '';
+            updateFaceInfo([]);
+            showToast('摄像头切换失败', 'error');
+            return;
+        }
 
-        setStatus(false);
-        videoImg.style.display = 'none';
+        setStatus('offline');
+        videoCanvas.style.display = 'none';
         placeholder.style.display = '';
         updateFaceInfo([]);
 
@@ -721,8 +1147,13 @@ function connectWebSocket(wsUrl) {
 
 function stopTracking(showMsg = true) {
     intentionalStop = true;
+    canvasSized = false;  // 重置，下次连接重新适配分辨率
     frameLoading = false;
     clearTimeout(reconnectTimer);
+    clearTimeout(_faceInfoTimer);
+    _faceInfoTimer = null;
+    _faceInfoPending = null;
+    _lastFaceInfoHtml = '';
     reconnectAttempts = 0;
 
     // 清理浏览器摄像头
@@ -730,31 +1161,48 @@ function stopTracking(showMsg = true) {
         clearInterval(browserInterval);
         browserInterval = null;
     }
+    if (browserRenderId) {
+        cancelAnimationFrame(browserRenderId);
+        browserRenderId = null;
+    }
     if (browserStream) {
         browserStream.getTracks().forEach(t => t.stop());
         browserStream = null;
     }
+    browserVideoEl = null;
     browserCanvas = null;
     browserCtx = null;
 
     if (ws) {
-        try { ws.send('stop'); } catch (e) {}
+        // 切换时不发 stop（旧连接直接关闭），避免后端收到 stop 后关闭摄像头
+        if (!switching) {
+            try { ws.send('stop'); } catch (e) {}
+        }
         ws.close();
         ws = null;
     }
-    setStatus(false);
-    videoImg.style.display = 'none';
-    placeholder.style.display = '';
-    updateFaceInfo([]);
-    if (showMsg) showToast('已停止追踪');
+
+    // 切换期间不改变 UI 状态
+    if (!switching) {
+        setStatus('offline');
+        videoCanvas.style.display = 'none';
+        placeholder.style.display = '';
+        updateFaceInfo([]);
+        if (showMsg) showToast('已停止追踪');
+    }
 }
 
-function setStatus(online) {
+function setStatus(state) {
     const btnStart = document.getElementById('btn-start');
     const btnStop = document.getElementById('btn-stop');
-    if (online) {
+    if (state === 'online') {
         statusDot.className = 'status-dot online';
         statusText.textContent = '追踪中';
+        btnStart.style.display = 'none';
+        btnStop.style.display = 'block';
+    } else if (state === 'connecting') {
+        statusDot.className = 'status-dot connecting';
+        statusText.textContent = '连接中…';
         btnStart.style.display = 'none';
         btnStop.style.display = 'block';
     } else {
@@ -765,11 +1213,29 @@ function setStatus(online) {
     }
 }
 
-// ======================== 检测信息更新 (人框+脸框绑定分组) ========================
+// ======================== 检测信息更新 (节流+内容比较，防卡顿) ========================
+let _faceInfoPending = null;
+let _faceInfoTimer = null;
+let _lastFaceInfoHtml = '';
+
 function updateFaceInfo(faces) {
+    // 收集最新数据，延迟批量更新
+    _faceInfoPending = faces;
+    if (_faceInfoTimer) return;
+    _faceInfoTimer = setTimeout(() => {
+        _faceInfoTimer = null;
+        _renderFaceInfo(_faceInfoPending);
+    }, 200);  // 最多每秒 5 次更新
+}
+
+function _renderFaceInfo(faces) {
     const container = document.getElementById('face-info');
     if (!faces || faces.length === 0) {
-        container.innerHTML = '<span class="empty-hint">未检测到人脸</span>';
+        const html = '<span class="empty-hint">未检测到人脸</span>';
+        if (html !== _lastFaceInfoHtml) {
+            _lastFaceInfoHtml = html;
+            container.innerHTML = html;
+        }
         return;
     }
 
@@ -777,13 +1243,11 @@ function updateFaceInfo(faces) {
     const persons = faces.filter(f => f.box_type === 'person');
     const faceList = faces.filter(f => f.box_type === 'face');
 
-    // 建立 person_id → {person, faces[]} 映射
     const groups = {};
     for (const p of persons) {
         groups[p.track_id] = { person: p, faces: [] };
     }
 
-    // 将 face 分配到对应的 person，无 person 的标注 orphan
     const orphans = [];
     for (const fc of faceList) {
         const pid = fc.parent_track_id;
@@ -795,9 +1259,7 @@ function updateFaceInfo(faces) {
     }
 
     let html = '';
-
-    // 渲染分组
-    for (const [pid, group] of Object.entries(groups)) {
+    for (const [, group] of Object.entries(groups)) {
         const p = group.person;
         const pMatched = p.matched_ref ? 'match' : 'unknown';
         const pName = p.matched_ref || `Person_${p.track_id}`;
@@ -813,17 +1275,10 @@ function updateFaceInfo(faces) {
             facesHtml = '<span class="badge unknown" style="margin-left:4px">未检测到脸</span>';
         }
 
-        html += `
-            <div class="face-entry">
-                <span class="badge ${pMatched}">🧑 ${pName}</span>
-                <span style="color:#888;font-size:0.7rem">conf:${p.confidence}</span>
-            </div>
-            <div class="face-entry" style="padding-left:16px;font-size:0.75rem">
-                ${facesHtml}
-            </div>`;
+        html += `<div class="face-entry"><span class="badge ${pMatched}">🧑 ${pName}</span><span style="color:#888;font-size:0.7rem">conf:${p.confidence}</span></div>`;
+        html += `<div class="face-entry" style="padding-left:16px;font-size:0.75rem">${facesHtml}</div>`;
     }
 
-    // 孤儿人脸（无对应人体框）
     if (orphans.length > 0) {
         const oHtml = orphans.map(fc => {
             const oMatched = fc.matched_ref ? 'match' : 'unknown';
@@ -833,6 +1288,9 @@ function updateFaceInfo(faces) {
         html += `<div class="face-entry" style="font-size:0.75rem">${oHtml}</div>`;
     }
 
+    // 内容没变就跳过 DOM 操作
+    if (html === _lastFaceInfoHtml) return;
+    _lastFaceInfoHtml = html;
     container.innerHTML = html;
 }
 
@@ -902,6 +1360,9 @@ async function refreshRefList() {
         const refs = data.references || [];
         countEl.textContent = refs.length;
 
+        // 保存滚动位置，避免刷新时跳回顶部
+        const scrollTop = list.scrollTop;
+
         if (refs.length === 0) {
             list.innerHTML = '<li class="empty-hint">尚未导入任何参考人脸</li>';
             return;
@@ -923,6 +1384,9 @@ async function refreshRefList() {
                     <button class="del-btn" onclick="deleteRef('${escaped}')" title="删除">✕</button>
                 </span>
             </li>`;}).join('');
+
+        // 恢复滚动位置
+        list.scrollTop = scrollTop;
     } catch (err) {
         console.error('刷新列表失败:', err);
     }

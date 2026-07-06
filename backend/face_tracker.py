@@ -114,20 +114,36 @@ class FaceTracker:
         logger.info("FaceTracker 初始化完成 ✓")
 
     def _detect_gpu(self):
-        """检测 GPU 并配置对应的 provider 和设备"""
+        """检测 GPU 并配置对应的 provider 和设备
+        YOLO: 使用 PyTorch CUDA
+        InsightFace: onnxruntime provider 优先级 CUDA > DirectML > CPU
+        """
+        import onnxruntime as ort
+        available_providers = ort.get_available_providers()
+
         cuda_available = torch.cuda.is_available()
 
         if cuda_available:
             gpu_name = torch.cuda.get_device_name(0)
             logger.info(f"✓ CUDA 可用: {gpu_name}")
             self._yolo_device = "cuda:0"
-            self._onnx_providers = ["CUDAExecutionProvider", "CPUExecutionProvider"]
-            self._insight_ctx = 0  # GPU 0
         else:
-            logger.warning("CUDA 不可用，将使用 CPU 模式")
+            logger.warning("CUDA 不可用，YOLO 将使用 CPU")
             self._yolo_device = "cpu"
+
+        # onnxruntime provider 选择：优先 CUDA，其次 DirectML，最后 CPU
+        if "CUDAExecutionProvider" in available_providers:
+            self._onnx_providers = ["CUDAExecutionProvider", "CPUExecutionProvider"]
+            self._insight_ctx = 0
+            logger.info("✓ onnxruntime: CUDAExecutionProvider")
+        elif "DmlExecutionProvider" in available_providers:
+            self._onnx_providers = ["DmlExecutionProvider", "CPUExecutionProvider"]
+            self._insight_ctx = 0  # DirectML 使用默认设备
+            logger.info("✓ onnxruntime: DmlExecutionProvider (DirectML GPU)")
+        else:
             self._onnx_providers = ["CPUExecutionProvider"]
             self._insight_ctx = -1  # CPU
+            logger.warning("onnxruntime: 无 GPU provider，使用 CPU")
 
     # ---------- 参考人脸管理 ----------
 

@@ -1,0 +1,52 @@
+Begin Time:2026-07-06T17:41:11.634
+[2026-07-06T17:41:11.634 info Netsdk:91182 36164:31580 AVNetSDKMgr.cpp:506]Load avnetsdk library dynamically
+[2026-07-06T17:41:11.637 info Netsdk:91182 36164:31580 AVNetSDKMgr.cpp:551]avnetsdk module handle: 000001B82FEB0000
+
+[2026-07-06T17:41:11.637 info Netsdk:91182 36164:31580 AVNetSDKMgr.cpp:826]Load configsdk dynamically
+[2026-07-06T17:41:35.041 info Netsdk:91182 36164:31580 netsdk.cpp:1007]Enter CLIENT_LoginWithHighLevelSecurity. pstInParam:000001B82786C030, pstOutParam:000001B8278F0300.
+[2026-07-06T17:41:35.041 info Netsdk:91182 36164:31580 netsdk.cpp:1025]IP:192.1688.1.108, port:37777, SpeCap:0, CapParam:0000000000000000, TLSCap:0
+[2026-07-06T17:41:35.041 info Netsdk:91182 36164:31580 devprob.cpp:3815]login with localIP:
+[2026-07-06T17:41:35.048 error Netsdk:91182 36164:31580 IPAddress.cpp:75]ipaddress is tryParse failed, ip:192.1688.1.108,port37267
+[2026-07-06T17:41:35.048 error Netsdk:91182 36164:31580 TPObject.cpp:353]IPAddress::tryParse failed, ip:192.1688.1.108, port:37777
+[2026-07-06T17:41:35.048 error Netsdk:91182 36164:31580 TPTCPClient.cpp:474]Failed to create connection
+[2026-07-06T17:41:35.048 error Netsdk:91182 36164:31580 devprob.cpp:3854]Login failed, Failed to create main connection
+[2026-07-06T17:41:35.048 error Netsdk:91182 36164:31580 Manager.cpp:13479]device is NULL
+[2026-07-06T17:41:35.048 error Netsdk:91182 36164:31580 Manager.cpp:13597]Login device failed, errorcode:9!
+[2026-07-06T17:41:35.048 error Netsdk:91182 36164:31580 netsdk.cpp:1085]Login failed, ip:192.1688.1.108, port:37777, specCap:0!
+[2026-07-06T17:41:35.048 info Netsdk:91182 36164:31580 netsdk.cpp:1089]Leave CLIENT_LoginWithHighLevelSecurity. error:9, login ID:0000000000000000.
+[2026-07-06T17:41:41.382 info Netsdk:91182 36164:31580 netsdk.cpp:1007]Enter CLIENT_LoginWithHighLevelSecurity. pstInParam:000001B82786C030, pstOutParam:000001B8278F0300.
+[2026-07-06T17:41:41.382 info Netsdk:91182 36164:31580 netsdk.cpp:1025]IP:192.1688.1.108, port:37777, SpeCap:0, CapParam:0000000000000000, TLSCap:0
+[2026-07-06T17:41:41.382 info Netsdk:91182 36164:31580 devprob.cpp:3815]login with localIP:
+[2026-07-06T17:41:41.382 error Netsdk:91182 36164:31580 IPAddress.cpp:75]ipaddress is tryParse failed, ip:192.1688.1.108,port37267
+[2026-07-06T17:41:41.382 error Netsdk:91182 36164:31580 TPObject.cpp:353]IPAddress::tryParse failed, ip:192.1688.1.108, port:37777
+[2026-07-06T17:41:41.382 error Netsdk:91182 36164:31580 TPTCPClient.cpp:474]Failed to create connection
+[2026-07-06T17:41:41.382 error Netsdk:91182 36164:31580 devprob.cpp:3854]Login failed, Failed to create main connection
+[2026-07-06T17:41:41.382 error Netsdk:91182 36164:31580 Manager.cpp:13479]device is NULL
+[2026-07-06T17:41:41.382 error Netsdk:91182 36164:31580 Manager.cpp:13597]Login device failed, errorcode:9!
+[2026-07-06T17:41:41.382 error Netsdk:91182 36164:31580 netsdk.cpp:1085]Login failed, ip:192.1688.1.108, port:37777, specCap:0!
+[2026-07-06T17:41:41.382 info Netsdk:91182 36164:31580 netsdk.cpp:1089]Leave CLIENT_LoginWithHighLevelSecurity. error:9, login ID:0000000000000000.
+[2026-07-06T17:41:46.219 info Netsdk:91182 36164:31580 netsdk.cpp:1007]Enter CLIENT_LoginWithHighLevelSecurity. pstInParam:000001B82786C030, pstOutParam:000001B8278F0300.
+[2026-07-06T17:41:46.219 info Netsdk:91182 36164:31580 netsdk.cpp:1025]IP:192.168.1.108, port:37777, SpeCap:0, CapParam:0000000000000000, TLSCap:0
+[2026-07-06T17:41:46.219 info Netsdk:91182 36164:31580 devprob.cpp:3815]login with localIP:
+[2026-07-06T17:41:46.231 info Netsdk:91182 36164:31580 TPTCPClient.cpp:552]Connect Client Ip : 192.168.1.103 
+[2026-07-06T17:41:46.231 info Netsdk:91182 36164:31580 TPTCPClient.cpp:553]Connect Client Port : 63901
+[2026-07-06T17:41:46.252 error Netsdk:91182 36164:43168 JsonParser.cpp:7528]result : false, error code : 0x10030000
+[2026-07-06T17:41:46.253 info Netsdk:91182 36164:31580 netsdk.cpp:1089]Leave CLIENT_LoginWithHighLevelSecurity. error:0, login ID:000001B82B540CA0.
+[2026-07-06T17:41:47.806 info Netsdk:91182 36164:31580 netsdk.cpp:1336]Enter CLIENT_RealPlayEx. lLoginID:000001B82B540CA0. nChannelID:0. rType:0
+[2026-07-06T17:41:47.809 error Netsdk:91182 36164:31580 JsonParser.cpp:7528]result : false, error code : 0x10030000
+[2026-07-06T17:41:47.815 error Netsdk:91182 36164:31580 Generation2ProtocolSecureTransmit.cpp:661]Not find
+[2026-07-06T17:41:47.815 info Netsdk:91182 36164:31580 DevConfigEx.cpp:14404]IN SetupSession PORT=0 and PORT: 37777
+[2026-07-06T17:41:47.845 info Netsdk:91182 36164:31580 TPTCPClient.cpp:552]Connect Client Ip : 192.168.1.103 
+[2026-07-06T17:41:47.845 info Netsdk:91182 36164:31580 TPTCPClient.cpp:553]Connect Client Port : 63902
+[2026-07-06T17:41:47.845 info Netsdk:91182 36164:31580 TcpSocket.cpp:2423]bSetSSL:0, nPolicy:0, nTlsMode:0
+[2026-07-06T17:41:47.845 info Netsdk:91182 36164:31580 TcpSocket.cpp:2438]IsStandardTls bSetSSL:0, nPolicy:0, nTlsMode:0
+[2026-07-06T17:41:47.848 info Netsdk:91182 36164:31580 netsdk.cpp:1431]Leave CLIENT_RealPlayEx. ret:726954368
+[2026-07-06T17:41:47.848 info Netsdk:91182 36164:31580 netsdk.cpp:3291]Enter CLIENT_SetRealDataCallBackEx2. [lRealHandle=726954368. cbRealData=000001B8279C0F18, dwUser=0000000000000000. dwFlag=1.]
+[2026-07-06T17:41:47.848 info Netsdk:91182 36164:31580 netsdk.cpp:3314]Leave CLIENT_SetRealDataCallBackEx2.ret:1.
+[2026-07-06T17:41:47.945 error Netsdk:91182 36164:43168 RealPlayAndPlayBackUtil.cpp:479]Render is NULL
+[2026-07-06T17:41:47.945 error Netsdk:91182 36164:43168 RealPlayAndPlayBackUtil.cpp:437]nKeyIDLen or nKeyLen is 0
+[2026-07-06T17:41:52.771 info Netsdk:91182 36164:31580 netsdk.cpp:2287]Enter CLIENT_StopRealPlayEx. lRealHandle:726954368.
+[2026-07-06T17:41:52.772 info Netsdk:91182 36164:31580 netsdk.cpp:2301]Leave CLIENT_StopRealPlayEx. ret:1
+[2026-07-06T17:41:53.434 info Netsdk:91182 36164:31580 netsdk.cpp:1110]Enter CLIENT_Logout. lLoginID:000001B82B540CA0.
+[2026-07-06T17:41:53.439 error Netsdk:91182 36164:31580 TPTCPClient.cpp:766]Device is not online, ip:192.168.1.108
+[2026-07-06T17:41:53.439 info Netsdk:91182 36164:31580 netsdk.cpp:1145]Leave CLIENT_Logout. ret:1
